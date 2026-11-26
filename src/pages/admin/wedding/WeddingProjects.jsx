@@ -7,7 +7,8 @@ import {
   Eye, 
   CreditCard, 
   Calendar, 
-  ArrowUpDown
+  ArrowUpDown,
+  ExternalLink
 } from 'lucide-react';
 import { 
   createWeddingCard, 
@@ -336,6 +337,8 @@ export default function WeddingProjects() {
                 <th>Pending</th>
                 <th>Status</th>
                 <th>Payment</th>
+                <th>Video</th>
+                <th>Website</th>
                 <th>Registered On</th>
                 <th>Actions</th>
               </tr>
@@ -420,6 +423,37 @@ export default function WeddingProjects() {
                       <span className={`payment-badge ${proj.paymentStatus}`}>
                         {proj.paymentStatus}
                       </span>
+                    </td>
+
+                    {/* Video Status */}
+                    <td>
+                      {proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending') ? (
+                        <span className="status-badge completed" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
+                          Uploaded
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', fontStyle: 'italic' }}>
+                          Pending
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Website */}
+                    <td>
+                      {proj.websiteUrl ? (
+                        <a
+                          href={proj.websiteUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="icon-btn"
+                          title="Open live website"
+                          style={{ color: 'var(--accent-neon)', display: 'inline-flex', alignItems: 'center' }}
+                        >
+                          <ExternalLink size={15} />
+                        </a>
+                      ) : (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>-</span>
+                      )}
                     </td>
 
                     {/* Registered Date */}
@@ -508,6 +542,10 @@ export default function WeddingProjects() {
         onOpenRecordPayment={(proj) => setPaymentProject(proj)}
         onShowToast={(t) => setToast(t)}
         onProjectUpdated={() => {}}
+        onDelete={(proj) => {
+          setSelectedProject(null);
+          setDeleteConfirmId(proj.id);
+        }}
       />
 
       {/* Create Project Modal */}

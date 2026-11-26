@@ -17,7 +17,8 @@ import {
   deletePartner,
   changePartnerUsername,
   subscribeToPartners,
-  subscribeToWeddingCards
+  subscribeToWeddingCards,
+  deleteWeddingCard
 } from '../../../services/weddingService';
 import { 
   formatCurrency, 
@@ -46,6 +47,7 @@ export default function WeddingOverview() {
   const [passwordPartner, setPasswordPartner] = useState(null);
   const [toast, setToast] = useState(null);
   const [deleteConfirmPartner, setDeleteConfirmPartner] = useState(null);
+  const [deleteConfirmProject, setDeleteConfirmProject] = useState(null);
 
   const executeDeletePartner = async () => {
     if (!deleteConfirmPartner) return;
@@ -64,6 +66,27 @@ export default function WeddingOverview() {
       setToast({
         type: 'error',
         message: err.message || 'Failed to delete partner shop.'
+      });
+    }
+  };
+
+  const executeDeleteProject = async () => {
+    if (!deleteConfirmProject) return;
+    try {
+      await deleteWeddingCard(deleteConfirmProject.id);
+      setToast({
+        type: 'success',
+        message: 'Wedding project permanently deleted.'
+      });
+      setDeleteConfirmProject(null);
+      if (selectedProject?.id === deleteConfirmProject.id) {
+        setSelectedProject(null);
+      }
+    } catch (err) {
+      console.error('Failed to delete wedding project:', err);
+      setToast({
+        type: 'error',
+        message: err.message || 'Failed to delete wedding project.'
       });
     }
   };
@@ -480,12 +503,16 @@ export default function WeddingOverview() {
 
       {/* Detail Modal */}
       <WeddingProjectDetailModal
-        project={selectedProject}
+        project={selectedProject ? projects.find((p) => p.id === selectedProject.id) || selectedProject : null}
         isOpen={Boolean(selectedProject)}
         onClose={() => setSelectedProject(null)}
         onOpenRecordPayment={(proj) => setPaymentProject(proj)}
         onShowToast={(t) => setToast(t)}
         onProjectUpdated={() => {}}
+        onDelete={(proj) => {
+          setSelectedProject(null);
+          setDeleteConfirmProject(proj);
+        }}
       />
 
       {/* Payment Recording Modal */}
@@ -577,6 +604,41 @@ export default function WeddingOverview() {
                 <button
                   className="btn btn-danger"
                   onClick={executeDeletePartner}
+                >
+                  Confirm Delete
+                </button>
+              </div>
+            </Motion.div>
+          </div>
+        )}
+
+        {/* Delete Wedding Project Confirmation Modal */}
+        {deleteConfirmProject && (
+          <div className="modal-overlay">
+            <Motion.div
+              className="confirm-modal-content bg-glass"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+            >
+              <h3>Delete Wedding Project?</h3>
+              <p>
+                Are you sure you want to permanently delete the wedding project for{' '}
+                <strong>
+                  {deleteConfirmProject.brideName} & {deleteConfirmProject.groomName}
+                </strong>{' '}
+                (<span style={{ fontFamily: 'monospace' }}>{deleteConfirmProject.id}</span>)? This will also remove associated payment history.
+              </p>
+              <div className="confirm-modal-actions">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setDeleteConfirmProject(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={executeDeleteProject}
                 >
                   Confirm Delete
                 </button>

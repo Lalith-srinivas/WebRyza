@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion as Motion } from 'framer-motion';
 import { 
   X, 
@@ -14,7 +14,14 @@ import {
   Plus, 
   Trash2, 
   Save, 
-  Edit3
+  Edit3,
+  Video,
+  UploadCloud,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  CreditCard,
+  Loader2
 } from 'lucide-react';
 import { 
   calculateCommission, 
@@ -26,8 +33,16 @@ import {
 import { 
   fetchPaymentsForCard, 
   updateWeddingCard, 
-  deleteWeddingPayment 
+  deleteWeddingPayment,
+  updateWeddingVideo,
+  removeWeddingVideo
 } from '../../../services/weddingService';
+import {
+  uploadWeddingVideo,
+  deleteCloudinaryVideo,
+  validateVideoFile,
+  MAX_VIDEO_SIZE_MB
+} from '../../../services/cloudinaryService';
 
 export default function WeddingProjectDetailModal({
   project,
@@ -35,7 +50,8 @@ export default function WeddingProjectDetailModal({
   onClose,
   onOpenRecordPayment,
   onShowToast,
-  onProjectUpdated
+  onProjectUpdated,
+  onDelete
 }) {
   const [payments, setPayments] = useState([]);
   const [loadingPayments, setLoadingPayments] = useState(false);
@@ -76,6 +92,17 @@ export default function WeddingProjectDetailModal({
   });
   const [showAddEvent, setShowAddEvent] = useState(false);
 
+  // Video Management states
+  const fileInputRef = useRef(null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [stagedVideo, setStagedVideo] = useState(null); // { secureUrl, publicId, bytes, duration }
+  const [isSavingVideo, setIsSavingVideo] = useState(false);
+  const [isReplacingMode, setIsReplacingMode] = useState(false);
+  const [isRemovingVideo, setIsRemovingVideo] = useState(false);
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [videoError, setVideoError] = useState('');
+
   useEffect(() => {
     if (!project || !isOpen) return;
 
@@ -101,6 +128,11 @@ export default function WeddingProjectDetailModal({
 
     setIsEditing(false);
     setShowAddEvent(false);
+    setStagedVideo(null);
+    setIsUploadingVideo(false);
+    setUploadProgress(0);
+    setShowRemoveConfirm(false);
+    setVideoError('');
     loadPayments(project.id);
   }, [project, isOpen]);
 
@@ -283,7 +315,175 @@ export default function WeddingProjectDetailModal({
     window.open(waLink, '_blank', 'noopener,noreferrer');
   };
 
+  // Video Management Handlers
+  const triggerVideoSelect = (isReplace = false) => {
+    setVideoError('');
+    setIsReplacingMode(isReplace);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleVideoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const validation = validateVideoFile(file);
+    if (!validation.valid) {
+      setVideoError(validation.error);
+      if (onShowToast) {
+        onShowToast({ type: 'error', message: validation.error });
+      }
+      return;
+    }
+
+    try {
+      setIsUploadingVideo(true);
+      setUploadProgress(0);
+      setVideoError('');
+
+      const uploaded = await uploadWeddingVideo({
+        file,
+        weddingCardId: project.id,
+        onProgress: (percent) => setUploadProgress(percent)
+      });
+
+      setStagedVideo(uploaded);
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: 'Video uploaded! Review preview below and click Save to link with wedding.'
+        });
+      }
+    } catch (err) {
+      console.error('Video upload error:', err);
+      setVideoError(err.message || 'Failed to upload video');
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: err.message || 'Failed to upload video'
+        });
+      }
+    } finally {
+      setIsUploadingVideo(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSaveStagedVideo = async () => {
+    if (!stagedVideo || !project?.id) return;
+    try {
+      setIsSavingVideo(true);
+      const oldPublicId = isReplacingMode ? project.videoPublicId : null;
+
+      // 1. Update Firestore wedding record
+      await updateWeddingVideo(project.id, {
+        videoUrl: stagedVideo.secureUrl,
+        videoPublicId: stagedVideo.publicId
+      });
+
+      // 2. Safely destroy replaced video in Cloudinary after Firestore confirms success
+      if (oldPublicId && oldPublicId !== stagedVideo.publicId) {
+        try {
+          await deleteCloudinaryVideo(oldPublicId);
+        } catch (delErr) {
+          console.warn('Failed to delete old replaced Cloudinary video:', delErr);
+        }
+      }
+
+      setStagedVideo(null);
+      setIsReplacingMode(false);
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: 'Wedding video saved successfully!'
+        });
+      }
+      if (onProjectUpdated) {
+        onProjectUpdated();
+      }
+    } catch (err) {
+      console.error('Failed to save wedding video:', err);
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: err.message || 'Failed to save wedding video.'
+        });
+      }
+    } finally {
+      setIsSavingVideo(false);
+    }
+  };
+
+  const handleDiscardStagedVideo = async () => {
+    if (!stagedVideo) return;
+    const tempPublicId = stagedVideo.publicId;
+    setStagedVideo(null);
+    setIsReplacingMode(false);
+    // Cleanup discarded upload from Cloudinary
+    if (tempPublicId) {
+      try {
+        await deleteCloudinaryVideo(tempPublicId);
+      } catch (err) {
+        console.warn('Error cleaning up discarded video:', err);
+      }
+    }
+    if (onShowToast) {
+      onShowToast({ type: 'info', message: 'Staged video discarded.' });
+    }
+  };
+
+  const handleRemoveVideo = async () => {
+    if (!project?.id) return;
+    try {
+      setIsRemovingVideo(true);
+      const publicIdToDelete = project.videoPublicId;
+
+      // 1. Update Firestore wedding record
+      await removeWeddingVideo(project.id);
+
+      // 2. Destroy asset in Cloudinary through authorized server-side endpoint
+      if (publicIdToDelete) {
+        try {
+          await deleteCloudinaryVideo(publicIdToDelete);
+        } catch (delErr) {
+          console.warn('Cloudinary asset removal warning:', delErr);
+        }
+      }
+
+      setShowRemoveConfirm(false);
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: 'Wedding video removed. Status reset to pending.'
+        });
+      }
+      if (onProjectUpdated) {
+        onProjectUpdated();
+      }
+    } catch (err) {
+      console.error('Failed to remove wedding video:', err);
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: err.message || 'Failed to remove wedding video.'
+        });
+      }
+    } finally {
+      setIsRemovingVideo(false);
+    }
+  };
+
   if (!isOpen || !project) return null;
+
+  const hasUploadedVideo = Boolean(
+    (project?.videoStatus === 'uploaded' || project?.videoUrl) &&
+    project?.videoUrl &&
+    project.videoStatus !== 'pending'
+  );
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -298,6 +498,15 @@ export default function WeddingProjectDetailModal({
         <button className="modal-close" onClick={onClose}>
           <X size={24} />
         </button>
+
+        {/* Hidden file input for video upload */}
+        <input
+          type="file"
+          ref={fileInputRef}
+          accept="video/mp4"
+          style={{ display: 'none' }}
+          onChange={handleVideoFileChange}
+        />
 
         {/* Modal Top Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
@@ -314,7 +523,7 @@ export default function WeddingProjectDetailModal({
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <span className={`status-badge ${editableDetails.status}`}>
               {editableDetails.status}
             </span>
@@ -322,9 +531,27 @@ export default function WeddingProjectDetailModal({
               {project.paymentStatus}
             </span>
             {!isEditing ? (
-              <button className="btn btn-secondary btn-sm" onClick={() => setIsEditing(true)}>
-                <Edit3 size={15} style={{ marginRight: '0.3rem' }} /> Edit
-              </button>
+              <>
+                <button className="btn btn-secondary btn-sm" onClick={() => setIsEditing(true)}>
+                  <Edit3 size={15} style={{ marginRight: '0.3rem' }} /> Edit
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ color: '#4caf50', borderColor: 'rgba(76, 175, 80, 0.4)' }}
+                  onClick={() => onOpenRecordPayment(project)}
+                >
+                  <CreditCard size={15} style={{ marginRight: '0.3rem' }} /> Record Payment
+                </button>
+                {onDelete && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.4)' }}
+                    onClick={() => onDelete(project)}
+                  >
+                    <Trash2 size={15} style={{ marginRight: '0.3rem' }} /> Delete
+                  </button>
+                )}
+              </>
             ) : (
               <button 
                 className="btn btn-primary btn-sm" 
@@ -923,10 +1150,10 @@ export default function WeddingProjectDetailModal({
           </div>
         </div>
 
-        {/* SECTION F: PROJECT INFORMATION & WEBSITE COMPLETION */}
+        {/* SECTION F: PROJECT INFORMATION & NOTES */}
         <div className="modal-section">
           <div className="modal-section-title">
-            <Globe size={18} /> F. Project Information & Completion Actions
+            <Calendar size={18} /> F. Project Information & Timeline
           </div>
 
           {isEditing ? (
@@ -997,63 +1224,328 @@ export default function WeddingProjectDetailModal({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+        </div>
 
-              {/* Completed Website Actions (Section 9) */}
-              <div
-                style={{
-                  background: 'rgba(57, 255, 20, 0.04)',
-                  border: '1px solid rgba(57, 255, 20, 0.25)',
-                  borderRadius: '16px',
-                  padding: '1.25rem'
-                }}
-              >
-                <div style={{ fontWeight: 600, fontSize: '1rem', color: 'var(--accent-neon)', marginBottom: '0.5rem' }}>
-                  Live Wedding Website
+        {/* SECTION G: WEDDING WEBSITE & VIDEO MANAGEMENT */}
+        <div 
+          className="modal-section" 
+          style={{ 
+            border: '1px solid rgba(57, 255, 20, 0.35)', 
+            background: 'rgba(57, 255, 20, 0.03)', 
+            borderRadius: '16px', 
+            padding: '1.5rem',
+            marginTop: '1.5rem'
+          }}
+        >
+          <div 
+            className="modal-section-title" 
+            style={{ 
+              color: 'var(--accent-neon)', 
+              fontSize: '1.15rem', 
+              fontWeight: 700, 
+              letterSpacing: '0.5px',
+              marginBottom: '1.25rem', 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '0.6rem',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.1)', 
+              paddingBottom: '0.75rem' 
+            }}
+          >
+            <Globe size={20} /> WEDDING WEBSITE & VIDEO MANAGEMENT
+          </div>
+
+          {/* 1. Website Information */}
+          <div style={{ marginBottom: '2rem' }}>
+            <h4 style={{ fontSize: '0.95rem', color: 'var(--text-primary)', marginBottom: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
+              <Globe size={16} color="var(--accent-neon)" /> Website Information
+            </h4>
+            
+            <div className="info-grid-3" style={{ marginBottom: '1rem', background: 'rgba(0,0,0,0.25)', padding: '1.1rem', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.06)' }}>
+              <div className="info-item">
+                <div className="info-label">Registration ID</div>
+                <div className="info-value" style={{ fontFamily: 'monospace', color: 'var(--accent-neon)', fontSize: '0.85rem' }}>
+                  {project.id}
                 </div>
+              </div>
+              <div className="info-item">
+                <div className="info-label">Bride Name</div>
+                <div className="info-value" style={{ fontWeight: 600 }}>{project.brideName || '-'}</div>
+              </div>
+              <div className="info-item">
+                <div className="info-label">Groom Name</div>
+                <div className="info-value" style={{ fontWeight: 600 }}>{project.groomName || '-'}</div>
+              </div>
+              <div className="info-item">
+                <div className="info-label">Selected Template</div>
+                <div className="info-value" style={{ color: 'var(--accent-neon)', fontWeight: 600 }}>
+                  {project.selectedTemplate || project.template || project.templateName || project.templateId || 'Standard Template'}
+                </div>
+              </div>
+              <div className="info-item" style={{ gridColumn: 'span 2' }}>
+                <div className="info-label">Generated Wedding Website URL</div>
+                <div className="info-value" style={{ wordBreak: 'break-all', color: project.websiteUrl ? 'var(--text-primary)' : 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                  {project.websiteUrl ? (
+                    <a
+                      href={project.websiteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#fff', textDecoration: 'underline' }}
+                    >
+                      {project.websiteUrl}
+                    </a>
+                  ) : (
+                    <span style={{ fontStyle: 'italic' }}>No website URL generated yet (Pending build)</span>
+                  )}
+                </div>
+              </div>
+            </div>
 
-                {project.websiteUrl ? (
-                  <div>
-                    <div style={{ marginBottom: '1rem', wordBreak: 'break-all' }}>
-                      <a
-                        href={project.websiteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: 'white', textDecoration: 'underline', fontSize: '0.95rem' }}
-                      >
-                        {project.websiteUrl}
-                      </a>
-                    </div>
+            {/* Website Action Buttons */}
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button 
+                className="btn btn-secondary btn-sm" 
+                onClick={handleCopyWebsiteLink}
+                disabled={!project.websiteUrl && !editableDetails.websiteUrl}
+                title={!project.websiteUrl ? 'No website URL available to copy' : 'Copy live website URL to clipboard'}
+              >
+                <Copy size={15} style={{ marginRight: '0.3rem' }} />
+                {copiedLink ? 'Copied Link!' : 'Copy Website Link'}
+              </button>
 
-                    <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-                      <button className="btn btn-secondary btn-sm" onClick={handleCopyWebsiteLink}>
-                        <Copy size={15} style={{ marginRight: '0.3rem' }} />
-                        {copiedLink ? 'Copied' : 'Copy Website Link'}
-                      </button>
+              {project.websiteUrl ? (
+                <a
+                  href={project.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-sm"
+                  style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                >
+                  <ExternalLink size={15} style={{ marginRight: '0.3rem' }} />
+                  Open Website
+                </a>
+              ) : (
+                <button className="btn btn-secondary btn-sm" disabled style={{ opacity: 0.45, cursor: 'not-allowed' }}>
+                  <ExternalLink size={15} style={{ marginRight: '0.3rem' }} />
+                  Open Website
+                </button>
+              )}
 
-                      <a
-                        href={project.websiteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-primary btn-sm"
-                      >
-                        <ExternalLink size={15} style={{ marginRight: '0.3rem' }} />
-                        Open Website
-                      </a>
+              {project.websiteUrl && (
+                <button className="btn-whatsapp btn-sm" onClick={handleSendWhatsApp}>
+                  <Send size={15} />
+                  Send via WhatsApp
+                </button>
+              )}
+            </div>
+          </div>
 
-                      <button className="btn-whatsapp btn-sm" onClick={handleSendWhatsApp}>
-                        <Send size={15} />
-                        Send via WhatsApp
-                      </button>
-                    </div>
-                  </div>
+          {/* 2. Video Management */}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <h4 style={{ fontSize: '0.95rem', color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
+                <Video size={16} color="var(--accent-neon)" /> Video Management
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 400 }}>
+                  (Exactly 1 video per wedding)
+                </span>
+              </h4>
+              <div>
+                {hasUploadedVideo ? (
+                  <span className="status-badge completed" style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <CheckCircle2 size={13} />
+                    Video Uploaded
+                  </span>
                 ) : (
-                  <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-                    No completed website URL has been saved yet. Click <strong>Edit</strong> above to paste your hosted Netlify link and mark as Completed.
-                  </div>
+                  <span style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '8px', background: 'rgba(255, 170, 0, 0.12)', color: '#ffaa00', border: '1px solid rgba(255, 170, 0, 0.3)' }}>
+                    Video Not Uploaded
+                  </span>
                 )}
               </div>
             </div>
-          )}
+
+            {/* Error banner if any */}
+            {videoError && (
+              <div style={{ background: 'rgba(255, 77, 79, 0.15)', border: '1px solid rgba(255, 77, 79, 0.4)', borderRadius: '10px', padding: '0.75rem 1rem', marginBottom: '1rem', color: '#ff4d4f', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={16} />
+                <span>{videoError}</span>
+              </div>
+            )}
+
+            {/* State A: Upload in progress */}
+            {isUploadingVideo && (
+              <div style={{ background: 'rgba(0,0,0,0.35)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.5rem', textAlign: 'center', marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.6rem', marginBottom: '0.75rem', color: 'var(--accent-neon)' }}>
+                  <Loader2 size={20} className="spin" />
+                  <span style={{ fontWeight: 600 }}>Uploading MP4 video to Cloudinary... ({uploadProgress}%)</span>
+                </div>
+                <div style={{ width: '100%', height: '8px', background: 'rgba(255, 255, 255, 0.1)', borderRadius: '999px', overflow: 'hidden' }}>
+                  <div 
+                    style={{ 
+                      width: `${uploadProgress}%`, 
+                      height: '100%', 
+                      background: 'var(--accent-neon)', 
+                      transition: 'width 0.2s ease' 
+                    }} 
+                  />
+                </div>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '0.5rem', marginBottom: 0 }}>
+                  Please keep this window open while the video uploads.
+                </p>
+              </div>
+            )}
+
+            {/* State B: Staged Video (Newly uploaded, awaiting save) */}
+            {stagedVideo && !isUploadingVideo && (
+              <div style={{ background: 'rgba(57, 255, 20, 0.05)', border: '1px solid rgba(57, 255, 20, 0.3)', borderRadius: '12px', padding: '1.25rem', marginBottom: '1rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', color: 'var(--accent-neon)', fontWeight: 600 }}>
+                  <CheckCircle2 size={16} />
+                  <span>New Video Uploaded Successfully! Preview below:</span>
+                </div>
+
+                <div style={{ borderRadius: '10px', overflow: 'hidden', background: '#000', marginBottom: '1rem' }}>
+                  <video 
+                    src={stagedVideo.secureUrl} 
+                    controls 
+                    preload="metadata" 
+                    style={{ width: '100%', maxHeight: '340px', display: 'block' }} 
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Public ID: <span style={{ fontFamily: 'monospace', color: 'white' }}>{stagedVideo.publicId}</span>
+                    {stagedVideo.bytes && (
+                      <span> • {(stagedVideo.bytes / (1024 * 1024)).toFixed(1)} MB</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.6rem' }}>
+                    <button 
+                      className="btn btn-secondary btn-sm" 
+                      onClick={handleDiscardStagedVideo}
+                      disabled={isSavingVideo}
+                    >
+                      Discard
+                    </button>
+                    <button 
+                      className="btn btn-primary btn-sm" 
+                      onClick={handleSaveStagedVideo}
+                      disabled={isSavingVideo}
+                    >
+                      {isSavingVideo ? (
+                        <>
+                          <Loader2 size={14} className="spin" style={{ marginRight: '0.3rem' }} />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 size={14} style={{ marginRight: '0.3rem' }} />
+                          Save Video to Wedding Record
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* State C: Currently Uploaded Video */}
+            {hasUploadedVideo && !stagedVideo && !isUploadingVideo && (
+              <div style={{ background: 'rgba(0,0,0,0.25)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem' }}>
+                <div style={{ borderRadius: '10px', overflow: 'hidden', background: '#000', marginBottom: '1rem' }}>
+                  <video 
+                    src={project.videoUrl} 
+                    controls 
+                    preload="metadata" 
+                    style={{ width: '100%', maxHeight: '340px', display: 'block' }} 
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    <div>
+                      Uploaded At: <span style={{ color: 'white' }}>{formatWeddingDate(project.videoUploadedAt, true)}</span>
+                    </div>
+                    {project.videoPublicId && (
+                      <div style={{ marginTop: '0.2rem' }}>
+                        Cloudinary ID: <span style={{ fontFamily: 'monospace', color: 'var(--accent-neon)' }}>{project.videoPublicId}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+                    <button 
+                      className="btn btn-secondary btn-sm" 
+                      onClick={() => triggerVideoSelect(true)}
+                    >
+                      <RefreshCw size={14} style={{ marginRight: '0.3rem' }} />
+                      Replace Video
+                    </button>
+                    <button 
+                      className="btn btn-secondary btn-sm" 
+                      style={{ color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.4)' }}
+                      onClick={() => setShowRemoveConfirm(true)}
+                    >
+                      <Trash2 size={14} style={{ marginRight: '0.3rem' }} />
+                      Remove Video
+                    </button>
+                  </div>
+                </div>
+
+                {/* Remove Confirmation Inline Alert */}
+                {showRemoveConfirm && (
+                  <div style={{ marginTop: '1rem', padding: '1rem', background: 'rgba(255, 77, 79, 0.1)', border: '1px solid rgba(255, 77, 79, 0.35)', borderRadius: '10px' }}>
+                    <div style={{ fontWeight: 600, color: '#ff4d4f', marginBottom: '0.4rem', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <AlertCircle size={16} /> Confirm Video Removal
+                    </div>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0 0 0.85rem 0' }}>
+                      Are you sure you want to remove this video? This will reset the video status to 'pending' on the invitation website and permanently delete the asset from Cloudinary.
+                    </p>
+                    <div style={{ display: 'flex', gap: '0.6rem' }}>
+                      <button 
+                        className="btn btn-sm" 
+                        style={{ background: '#ff4d4f', color: '#fff', border: 'none' }}
+                        onClick={handleRemoveVideo}
+                        disabled={isRemovingVideo}
+                      >
+                        {isRemovingVideo ? 'Removing...' : 'Yes, Remove Video'}
+                      </button>
+                      <button 
+                        className="btn btn-secondary btn-sm" 
+                        onClick={() => setShowRemoveConfirm(false)}
+                        disabled={isRemovingVideo}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* State D: Video Not Uploaded (Pending) */}
+            {!hasUploadedVideo && !stagedVideo && !isUploadingVideo && (
+              <div style={{ background: 'rgba(0,0,0,0.2)', border: '1px dashed var(--border-color)', borderRadius: '12px', padding: '2rem 1.5rem', textAlign: 'center' }}>
+                <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(57, 255, 20, 0.08)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-neon)', marginBottom: '0.75rem' }}>
+                  <Video size={24} />
+                </div>
+                <h5 style={{ margin: '0 0 0.4rem 0', fontSize: '1rem', color: 'var(--text-primary)' }}>
+                  Video Not Uploaded
+                </h5>
+                <p style={{ margin: '0 auto 1.25rem', color: 'var(--text-secondary)', fontSize: '0.85rem', maxWidth: '420px' }}>
+                  No wedding video has been attached to this project yet. Upload an MP4 video (max {MAX_VIDEO_SIZE_MB}MB) to display on the live wedding website.
+                </p>
+                <button 
+                  className="btn btn-primary btn-sm" 
+                  onClick={() => triggerVideoSelect(false)}
+                >
+                  <UploadCloud size={16} style={{ marginRight: '0.4rem' }} />
+                  Upload Video
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </Motion.div>
     </div>

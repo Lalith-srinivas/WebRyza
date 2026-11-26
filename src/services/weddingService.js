@@ -574,6 +574,11 @@ export async function createWeddingCard(cardData) {
     status: cardData.status || 'confirmed',
     paymentStatus: 'pending',
     websiteUrl: cardData.websiteUrl?.trim() || '',
+    selectedTemplate: cardData.selectedTemplate?.trim() || cardData.template?.trim() || '',
+    videoUrl: cardData.videoUrl?.trim() || '',
+    videoPublicId: cardData.videoPublicId?.trim() || '',
+    videoStatus: cardData.videoStatus || (cardData.videoUrl ? 'uploaded' : 'pending'),
+    videoUploadedAt: cardData.videoUploadedAt || null,
     adminNotes: cardData.adminNotes?.trim() || '',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -877,3 +882,34 @@ export function subscribeToPaymentsForCard(cardId, callback, onError) {
     if (onError) onError(err);
   });
 }
+
+/**
+ * Updates a wedding card's video details safely without overwriting other project data
+ */
+export async function updateWeddingVideo(cardId, { videoUrl, videoPublicId }) {
+  if (!cardId) throw new Error("Wedding project ID is required");
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  await updateDoc(cardRef, {
+    videoUrl: videoUrl || '',
+    videoPublicId: videoPublicId || '',
+    videoStatus: 'uploaded',
+    videoUploadedAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+}
+
+/**
+ * Removes a wedding card's video details and resets videoStatus to 'pending'
+ */
+export async function removeWeddingVideo(cardId) {
+  if (!cardId) throw new Error("Wedding project ID is required");
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  await updateDoc(cardRef, {
+    videoUrl: '',
+    videoPublicId: '',
+    videoStatus: 'pending',
+    videoUploadedAt: null,
+    updatedAt: serverTimestamp()
+  });
+}
+

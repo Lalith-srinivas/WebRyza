@@ -19,13 +19,16 @@ service cloud.firestore {
       return isAuthenticated() && !isPartner();
     }
 
-    // Helper to check if a partner owns a record via their authUid in wedding_partners
+    // Helper to check if a partner owns a record via their authUid or loginEmail in wedding_partners
     function isPartnerRecordOwner(partnerId) {
       return isPartner() && 
         partnerId != null && 
         partnerId != '' &&
         exists(/databases/$(database)/documents/wedding_partners/$(partnerId)) &&
-        get(/databases/$(database)/documents/wedding_partners/$(partnerId)).data.authUid == request.auth.uid;
+        (
+          get(/databases/$(database)/documents/wedding_partners/$(partnerId)).data.authUid == request.auth.uid ||
+          get(/databases/$(database)/documents/wedding_partners/$(partnerId)).data.loginEmail == request.auth.token.email
+        );
     }
 
     // ==================================================
@@ -42,8 +45,16 @@ service cloud.firestore {
       // Administrators have full control
       allow read, write: if isAdmin();
 
-      // Partners can read only their own partner profile established by their authUid
-      allow get: if isPartner() && resource.data.authUid == request.auth.uid;
+      // Partners can read only their own partner profile established by their authUid or loginEmail
+      allow get: if isPartner() && (
+        resource.data.authUid == request.auth.uid ||
+        resource.data.loginEmail == request.auth.token.email
+      );
+
+      // Allow partner to auto-bind their authUid upon login
+      allow update: if isPartner() && 
+        (resource.data.loginEmail == request.auth.token.email || resource.data.authUid == request.auth.uid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authUid', 'updatedAt']);
 
       // Public registration form can read active partner info to display shop name
       // and verify active referral status
