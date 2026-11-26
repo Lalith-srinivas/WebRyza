@@ -1241,14 +1241,34 @@ export default function WeddingProjectDetailModal({
                 background: 'rgba(255, 255, 255, 0.02)', 
                 border: '1px dashed var(--border-color)', 
                 borderRadius: '12px', 
-                padding: '1.25rem', 
-                textAlign: 'center', 
-                color: 'var(--text-secondary)' 
+                padding: '1.25rem' 
               }}
             >
-              <p style={{ margin: 0, fontSize: '0.9rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.25rem', marginBottom: '0.75rem' }}>
+                <div className="info-item">
+                  <div className="info-label">Video Required</div>
+                  <div className="info-value" style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                    Not Specified
+                  </div>
+                </div>
+                <div className="info-item">
+                  <div className="info-label">Selected Style</div>
+                  <div className="info-value" style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                    Not Specified
+                  </div>
+                </div>
+                <div className="info-item">
+                  <div className="info-label">Video Production Status</div>
+                  <div className="info-value">
+                    <span style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.85rem' }}>
+                      Not Specified
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.75rem' }}>
                 Video selection not available for this record.
-              </p>
+              </div>
             </div>
           ) : project.videoRequired === false ? (
             <div 
@@ -1259,7 +1279,7 @@ export default function WeddingProjectDetailModal({
                 padding: '1.25rem' 
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', alignItems: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.25rem', marginBottom: '0.75rem' }}>
                 <div className="info-item">
                   <div className="info-label">Video Required</div>
                   <div className="info-value" style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
@@ -1267,11 +1287,35 @@ export default function WeddingProjectDetailModal({
                   </div>
                 </div>
                 <div className="info-item">
-                  <div className="info-label">Selected Video Style</div>
-                  <div className="info-value" style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.9rem' }}>
-                    No wedding video selected.
+                  <div className="info-label">Selected Style</div>
+                  <div className="info-value" style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
+                    Not Applicable
                   </div>
                 </div>
+                <div className="info-item">
+                  <div className="info-label">Video Production Status</div>
+                  <div className="info-value">
+                    <span 
+                      style={{ 
+                        background: 'rgba(255, 255, 255, 0.06)', 
+                        color: 'var(--text-secondary)', 
+                        border: '1px solid rgba(255, 255, 255, 0.12)', 
+                        borderRadius: '6px', 
+                        fontSize: '0.75rem', 
+                        padding: '0.2rem 0.55rem', 
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem'
+                      }}
+                    >
+                      ✕ No Need
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '0.75rem', fontStyle: 'italic' }}>
+                No wedding video selected.
               </div>
             </div>
           ) : (
@@ -1283,7 +1327,7 @@ export default function WeddingProjectDetailModal({
                 padding: '1.25rem' 
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', alignItems: 'center' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.25rem' }}>
                 <div className="info-item">
                   <div className="info-label">Video Required</div>
                   <div className="info-value" style={{ fontWeight: 700, color: '#4caf50', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1291,10 +1335,24 @@ export default function WeddingProjectDetailModal({
                   </div>
                 </div>
                 <div className="info-item">
-                  <div className="info-label">Selected Video Style</div>
-                  <div className="info-value" style={{ fontWeight: 700, color: 'var(--accent-neon)', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <div className="info-label">Selected Style</div>
+                  <div className="info-value" style={{ fontWeight: 700, color: 'var(--accent-neon)', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <span role="img" aria-label="video style">🎬</span>
                     <span>{project.videoStyle || 'Not Specified'}</span>
+                  </div>
+                </div>
+                <div className="info-item">
+                  <div className="info-label">Video Production Status</div>
+                  <div className="info-value">
+                    {hasUploadedVideo ? (
+                      <span className="status-badge completed" style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}>
+                        Uploaded
+                      </span>
+                    ) : (
+                      <span className="status-badge building" style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}>
+                        Pending
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1426,14 +1484,18 @@ export default function WeddingProjectDetailModal({
                 </span>
               </h4>
               <div>
-                {hasUploadedVideo ? (
+                {project.videoRequired === false ? (
+                  <span style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.06)', color: 'var(--text-secondary)', border: '1px solid rgba(255, 255, 255, 0.12)', fontWeight: 600 }}>
+                    ✕ No Need
+                  </span>
+                ) : hasUploadedVideo ? (
                   <span className="status-badge completed" style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                     <CheckCircle2 size={13} />
                     Video Uploaded
                   </span>
                 ) : (
-                  <span style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '8px', background: 'rgba(255, 170, 0, 0.12)', color: '#ffaa00', border: '1px solid rgba(255, 170, 0, 0.3)' }}>
-                    Video Not Uploaded
+                  <span className="status-badge building" style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem' }}>
+                    Pending
                   </span>
                 )}
               </div>
@@ -1598,26 +1660,38 @@ export default function WeddingProjectDetailModal({
               </div>
             )}
 
-            {/* State D: Video Not Uploaded (Pending) */}
+            {/* State D: Video Not Uploaded (Pending / No Need) */}
             {!hasUploadedVideo && !stagedVideo && !isUploadingVideo && (
-              <div style={{ background: 'rgba(0,0,0,0.2)', border: '1px dashed var(--border-color)', borderRadius: '12px', padding: '2rem 1.5rem', textAlign: 'center' }}>
-                <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(57, 255, 20, 0.08)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-neon)', marginBottom: '0.75rem' }}>
-                  <Video size={24} />
+              project.videoRequired === false ? (
+                <div style={{ background: 'rgba(0,0,0,0.15)', border: '1px dashed rgba(255, 255, 255, 0.1)', borderRadius: '12px', padding: '1.75rem 1.5rem', textAlign: 'center' }}>
+                  <div style={{ color: 'var(--text-secondary)', fontWeight: 600, fontSize: '0.95rem', marginBottom: '0.35rem' }}>
+                    ✕ No Need (Customer Opted Out)
+                  </div>
+                  <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.85rem', maxWidth: '440px', marginLeft: 'auto', marginRight: 'auto' }}>
+                    The customer selected 'No' for the wedding video option during registration. No video file is expected or required for this wedding invitation.
+                  </p>
                 </div>
-                <h5 style={{ margin: '0 0 0.4rem 0', fontSize: '1rem', color: 'var(--text-primary)' }}>
-                  Video Not Uploaded
-                </h5>
-                <p style={{ margin: '0 auto 1.25rem', color: 'var(--text-secondary)', fontSize: '0.85rem', maxWidth: '420px' }}>
-                  No wedding video has been attached to this project yet. Upload an MP4 video (max {MAX_VIDEO_SIZE_MB}MB) to display on the live wedding website.
-                </p>
-                <button 
-                  className="btn btn-primary btn-sm" 
-                  onClick={() => triggerVideoSelect(false)}
-                >
-                  <UploadCloud size={16} style={{ marginRight: '0.4rem' }} />
-                  Upload Video
-                </button>
-              </div>
+              ) : (
+                <div style={{ background: 'rgba(0,0,0,0.2)', border: '1px dashed var(--border-color)', borderRadius: '12px', padding: '2rem 1.5rem', textAlign: 'center' }}>
+                  <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(57, 255, 20, 0.08)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-neon)', marginBottom: '0.75rem' }}>
+                    <Video size={24} />
+                  </div>
+                  <h5 style={{ margin: '0 0 0.4rem 0', fontSize: '1rem', color: 'var(--text-primary)' }}>
+                    Video Pending Upload
+                  </h5>
+                  <p style={{ margin: '0 auto 1.25rem', color: 'var(--text-secondary)', fontSize: '0.85rem', maxWidth: '420px' }}>
+                    {project.videoStyle ? `Customer selected style "${project.videoStyle}". ` : ''}
+                    Upload the completed MP4 video (max {MAX_VIDEO_SIZE_MB}MB) to display on the live wedding website.
+                  </p>
+                  <button 
+                    className="btn btn-primary btn-sm" 
+                    onClick={() => triggerVideoSelect(false)}
+                  >
+                    <UploadCloud size={16} style={{ marginRight: '0.4rem' }} />
+                    Upload Video
+                  </button>
+                </div>
+              )
             )}
           </div>
         </div>

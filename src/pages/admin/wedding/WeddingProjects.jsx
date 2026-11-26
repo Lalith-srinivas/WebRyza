@@ -339,7 +339,7 @@ export default function WeddingProjects() {
                 <th>Status</th>
                 <th>Payment</th>
                 <th>Video Selection</th>
-                <th>Video File</th>
+                <th>Video Status</th>
                 <th>Website</th>
                 <th>Registered On</th>
                 <th>Actions</th>
@@ -456,15 +456,38 @@ export default function WeddingProjects() {
                       )}
                     </td>
 
-                    {/* Video File / Upload Status */}
+                    {/* Video Status (Production / Fulfillment) */}
                     <td>
-                      {proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending') ? (
-                        <span className="status-badge completed" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
-                          Uploaded
+                      {proj.videoRequired === false ? (
+                        <span 
+                          style={{ 
+                            background: 'rgba(255, 255, 255, 0.05)', 
+                            color: 'var(--text-secondary)', 
+                            border: '1px solid rgba(255, 255, 255, 0.1)', 
+                            borderRadius: '6px', 
+                            fontSize: '0.72rem', 
+                            padding: '0.15rem 0.45rem', 
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          ✕ No Need
                         </span>
+                      ) : proj.videoRequired === true || (proj.videoRequired !== false && proj.videoStyle) ? (
+                        proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending') ? (
+                          <span className="status-badge completed" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
+                            Uploaded
+                          </span>
+                        ) : (
+                          <span className="status-badge building" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
+                            Pending
+                          </span>
+                        )
                       ) : (
                         <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', fontStyle: 'italic' }}>
-                          Pending
+                          Not Specified
                         </span>
                       )}
                     </td>
