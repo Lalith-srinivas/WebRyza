@@ -20,7 +20,8 @@ import {
 } from '../../../services/weddingService';
 import { 
   formatCurrency, 
-  formatWeddingDate 
+  formatWeddingDate,
+  getOrderCommission 
 } from '../../../utils/weddingCommission';
 import WeddingProjectDetailModal from '../../../components/admin/wedding/WeddingProjectDetailModal';
 import WeddingProjectFormModal from '../../../components/admin/wedding/WeddingProjectFormModal';
@@ -37,6 +38,8 @@ export default function WeddingProjects() {
   const [partnerFilter, setPartnerFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
+  const [paymentVerificationFilter, setPaymentVerificationFilter] = useState('all');
+  const [videoFilter, setVideoFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
 
@@ -139,6 +142,28 @@ export default function WeddingProjects() {
     // Filter by Payment Status
     if (paymentFilter !== 'all' && proj.paymentStatus !== paymentFilter) {
       return false;
+    }
+
+    // Filter by Payment Verification Status
+    if (paymentVerificationFilter !== 'all') {
+      const vStatus = proj.paymentVerificationStatus || (proj.paymentStatus === 'paid' ? 'verified' : 'pending');
+      if (paymentVerificationFilter === 'pending' && vStatus !== 'pending') return false;
+      if (paymentVerificationFilter === 'verified' && vStatus !== 'verified') return false;
+      if (paymentVerificationFilter === 'rejected' && vStatus !== 'rejected') return false;
+    }
+
+    // Filter by Video Selection & Production Status
+    if (videoFilter !== 'all') {
+      if (videoFilter === 'required' && proj.videoRequired !== true) return false;
+      if (videoFilter === 'not_required' && proj.videoRequired !== false) return false;
+      if (videoFilter === 'production_pending') {
+        const isCompleted = proj.videoProductionStatus === 'completed' || proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending');
+        if (proj.videoRequired !== true || isCompleted) return false;
+      }
+      if (videoFilter === 'production_completed') {
+        const isCompleted = proj.videoProductionStatus === 'completed' || proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending');
+        if (!isCompleted) return false;
+      }
     }
 
     // Filter by Wedding Date
@@ -252,6 +277,37 @@ export default function WeddingProjects() {
           <option value="pending">Pending</option>
         </select>
 
+        {/* Filter by Payment Verification */}
+        <select
+          className="wedding-select"
+          value={paymentVerificationFilter}
+          onChange={(e) => {
+            setPaymentVerificationFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+        >
+          <option value="all">All Verification Statuses</option>
+          <option value="pending">Verification Pending</option>
+          <option value="verified">Payment Verified</option>
+          <option value="rejected">Payment Rejected</option>
+        </select>
+
+        {/* Filter by Video Requirement / Production */}
+        <select
+          className="wedding-select"
+          value={videoFilter}
+          onChange={(e) => {
+            setVideoFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+        >
+          <option value="all">All Video Filters</option>
+          <option value="required">Video Required</option>
+          <option value="not_required">No Video Required</option>
+          <option value="production_pending">Video Production Pending</option>
+          <option value="production_completed">Video Completed</option>
+        </select>
+
         {/* Filter by Wedding Date */}
         <select
           className="wedding-select"
@@ -302,11 +358,11 @@ export default function WeddingProjects() {
             No Wedding Projects Found
           </h3>
           <p style={{ color: 'var(--text-secondary)', maxWidth: '420px', margin: '0 auto 1.5rem' }}>
-            {searchTerm || partnerFilter !== 'all' || statusFilter !== 'all' || paymentFilter !== 'all'
+            {searchTerm || partnerFilter !== 'all' || statusFilter !== 'all' || paymentFilter !== 'all' || paymentVerificationFilter !== 'all' || videoFilter !== 'all'
               ? 'No projects matched your selected search filters. Try clearing some filters.'
               : 'There are no wedding card registrations yet. Add a new wedding project or share partner registration links.'}
           </p>
-          {(searchTerm || partnerFilter !== 'all' || statusFilter !== 'all' || paymentFilter !== 'all') && (
+          {(searchTerm || partnerFilter !== 'all' || statusFilter !== 'all' || paymentFilter !== 'all' || paymentVerificationFilter !== 'all' || videoFilter !== 'all') && (
             <button
               className="btn btn-secondary btn-sm"
               onClick={() => {
@@ -314,6 +370,8 @@ export default function WeddingProjects() {
                 setPartnerFilter('all');
                 setStatusFilter('all');
                 setPaymentFilter('all');
+                setPaymentVerificationFilter('all');
+                setVideoFilter('all');
                 setDateFilter('all');
               }}
             >
@@ -333,7 +391,8 @@ export default function WeddingProjects() {
                 <th>Wedding Date</th>
                 <th>Partner Shop</th>
                 <th>Amount Charged</th>
-                <th>WebRyza Share</th>
+                <th>Partner Comm.</th>
+                <th>WebRyza Revenue</th>
                 <th>Received</th>
                 <th>Pending</th>
                 <th>Status</th>
@@ -348,6 +407,8 @@ export default function WeddingProjects() {
             <tbody>
               {paginatedProjects.map((proj) => {
                 const pendingAmt = Math.max(0, (Number(proj.webryzaShare) || 0) - (Number(proj.amountReceivedByWebryza) || 0));
+                const comm = getOrderCommission(proj);
+                const hasPartner = Boolean(proj.partnerShopName || (proj.partnerId && proj.partnerId !== 'direct'));
                 return (
                   <tr key={proj.id}>
                     {/* Registration ID */}
@@ -398,9 +459,14 @@ export default function WeddingProjects() {
                     {/* Amount Charged */}
                     <td>{formatCurrency(proj.amountCharged)}</td>
 
-                    {/* WebRyza Share */}
+                    {/* Partner Commission */}
+                    <td style={{ color: hasPartner ? '#00c8ff' : 'var(--text-secondary)', fontWeight: 500 }}>
+                      {hasPartner ? formatCurrency(comm.partnerCommission) : '₹0'}
+                    </td>
+
+                    {/* WebRyza Share / Revenue */}
                     <td style={{ fontWeight: 600, color: 'var(--accent-neon)' }}>
-                      {formatCurrency(proj.webryzaShare)}
+                      {formatCurrency(comm.webryzaRevenue || proj.webryzaShare)}
                     </td>
 
                     {/* Amount Received */}
@@ -420,11 +486,21 @@ export default function WeddingProjects() {
                       </span>
                     </td>
 
-                    {/* Payment Status */}
+                    {/* Payment / Verification Status */}
                     <td>
-                      <span className={`payment-badge ${proj.paymentStatus}`}>
-                        {proj.paymentStatus}
-                      </span>
+                      {proj.paymentVerificationStatus === 'verified' ? (
+                        <span className="payment-badge paid" style={{ background: 'rgba(57, 255, 20, 0.15)', color: 'var(--accent-neon)', borderColor: 'rgba(57, 255, 20, 0.4)' }}>
+                          Verified
+                        </span>
+                      ) : proj.paymentVerificationStatus === 'rejected' ? (
+                        <span className="payment-badge" style={{ background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.4)' }}>
+                          Rejected
+                        </span>
+                      ) : (
+                        <span className={`payment-badge ${proj.paymentStatus}`}>
+                          {proj.paymentStatus}
+                        </span>
+                      )}
                     </td>
 
                     {/* Video Selection */}
@@ -472,23 +548,21 @@ export default function WeddingProjects() {
                             alignItems: 'center', 
                             whiteSpace: 'nowrap' 
                           }}
-                          title="No video required"
+                          title="Customer explicitly selected No Video"
                         >
-                          (✕)
+                          (✕) No Need
                         </span>
-                      ) : proj.videoRequired === true || (proj.videoRequired !== false && proj.videoStyle) ? (
-                        proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending') ? (
-                          <span className="status-badge completed" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
-                            Uploaded
-                          </span>
-                        ) : (
-                          <span className="status-badge building" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
-                            Pending
-                          </span>
-                        )
+                      ) : (proj.videoProductionStatus === 'completed' || proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending')) ? (
+                        <span className="status-badge completed">
+                          Completed
+                        </span>
+                      ) : proj.videoProductionStatus === 'in_production' ? (
+                        <span className="status-badge building" style={{ background: 'rgba(0, 200, 255, 0.15)', color: '#00c8ff', borderColor: 'rgba(0, 200, 255, 0.4)' }}>
+                          In Production
+                        </span>
                       ) : (
-                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', fontStyle: 'italic' }}>
-                          Not Specified
+                        <span className="status-badge building">
+                          Pending
                         </span>
                       )}
                     </td>

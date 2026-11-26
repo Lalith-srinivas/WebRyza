@@ -9,7 +9,11 @@ import {
   CreditCard, 
   Users, 
   TrendingUp, 
-  AlertCircle
+  AlertCircle,
+  Film,
+  HandCoins,
+  XCircle,
+  Video
 } from 'lucide-react';
 import { 
   recordWeddingPayment,
@@ -18,11 +22,13 @@ import {
   changePartnerUsername,
   subscribeToPartners,
   subscribeToWeddingCards,
+  subscribeToPartnerSettlements,
   deleteWeddingCard
 } from '../../../services/weddingService';
 import { 
   formatCurrency, 
-  formatWeddingDate 
+  formatWeddingDate,
+  getOrderCommission 
 } from '../../../utils/weddingCommission';
 import MonthlyRevenueChart from '../../../components/admin/wedding/MonthlyRevenueChart';
 import WeddingProjectDetailModal from '../../../components/admin/wedding/WeddingProjectDetailModal';
@@ -36,6 +42,7 @@ import Toast from '../../../components/admin/wedding/Toast';
 export default function WeddingOverview() {
   const [projects, setProjects] = useState([]);
   const [partners, setPartners] = useState([]);
+  const [settlements, setSettlements] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Modals
@@ -101,22 +108,62 @@ export default function WeddingOverview() {
       setProjects(cardsList);
     });
 
+    const unsubSettlements = subscribeToPartnerSettlements((records) => {
+      setSettlements(records);
+    });
+
     return () => {
       unsubPartners();
       unsubCards();
+      unsubSettlements();
     };
   }, []);
 
-  // Calculations dynamically computed
-  const totalProjects = projects.length;
-  const confirmedCount = projects.filter((p) => p.status === 'confirmed').length;
-  const buildingCount = projects.filter((p) => p.status === 'building').length;
-  const completedCount = projects.filter((p) => p.status === 'completed').length;
+  // Calculations dynamically computed according to Part 1: Dashboard Overview
+  const totalWeddingOrders = projects.length;
+  const totalProjects = totalWeddingOrders;
 
-  const totalCharged = projects.reduce((acc, p) => acc + (Number(p.amountCharged) || 0), 0);
-  const totalWebRyzaRevenue = projects.reduce((acc, p) => acc + (Number(p.webryzaShare) || 0), 0);
-  const totalReceived = projects.reduce((acc, p) => acc + (Number(p.amountReceivedByWebryza) || 0), 0);
-  const pendingAmount = Math.max(0, totalWebRyzaRevenue - totalReceived);
+  // Verification classification (Do not count pending or rejected payments as verified revenue!)
+  const verifiedOrders = projects.filter((p) => p.paymentVerificationStatus === 'verified');
+  const rejectedOrders = projects.filter((p) => p.paymentVerificationStatus === 'rejected');
+  const pendingVerificationOrders = projects.filter(
+    (p) => p.paymentVerificationStatus === 'pending' || (!p.paymentVerificationStatus && p.paymentStatus !== 'paid' && p.paymentStatus !== 'rejected')
+  );
+
+  // Total Verified Revenue: Customer payments from successfully verified orders only
+  const totalRevenue = verifiedOrders.reduce((sum, p) => {
+    return sum + (Number(p.amountReceivedByWebryza || p.paymentAmount || p.amountCharged) || 0);
+  }, 0);
+
+  // Partner commission & WebRyza revenue calculated under fixed ₹500 partner model for verified orders
+  let totalPartnerCommission = 0;
+  let totalWebRyzaRevenue = 0;
+
+  verifiedOrders.forEach((p) => {
+    const comm = getOrderCommission(p);
+    totalPartnerCommission += (Number(comm.partnerCommission) || 0);
+    totalWebRyzaRevenue += (Number(comm.webryzaRevenue) || 0);
+  });
+
+  // Payment Verification Counts
+  const paymentsVerificationPendingCount = pendingVerificationOrders.length;
+  const paymentsVerifiedCount = verifiedOrders.length;
+  const paymentsRejectedCount = rejectedOrders.length;
+
+  // Wedding Videos Counts
+  const weddingVideosPendingCount = projects.filter((p) => {
+    if (p.videoRequired !== true) return false;
+    const isCompleted = p.videoProductionStatus === 'completed' || p.videoStatus === 'uploaded' || (p.videoUrl && p.videoStatus !== 'pending');
+    return !isCompleted;
+  }).length;
+
+  const weddingVideosCompletedCount = projects.filter((p) => {
+    return p.videoProductionStatus === 'completed' || p.videoStatus === 'uploaded' || (p.videoUrl && p.videoStatus !== 'pending');
+  }).length;
+
+  // Partners & Settlement Payouts
+  const totalPartnersCount = partners.length;
+  const totalPartnerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
 
   // Payment status breakdown
   const paidCount = projects.filter((p) => p.paymentStatus === 'paid').length;
@@ -161,107 +208,149 @@ export default function WeddingOverview() {
         </div>
       ) : (
         <Motion.div variants={containerVariants} initial="hidden" animate="visible">
-          {/* Top 8 Dynamic Statistics Cards */}
+          {/* Part 1: Core Dashboard Overview Statistics Grid */}
           <div className="wedding-stats-grid">
-            {/* Total Projects */}
+            {/* 1. Total Wedding Orders */}
             <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
               <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
                 <HeartHandshake size={28} />
               </div>
               <div className="wedding-stat-info">
-                <h4>Total Projects</h4>
-                <div className="stat-value">{totalProjects}</div>
-                <div className="stat-subtext">All time registrations</div>
+                <h4>Total Wedding Orders</h4>
+                <div className="stat-value">{totalWeddingOrders}</div>
+                <div className="stat-subtext">All customer orders</div>
               </div>
             </Motion.div>
 
-            {/* Confirmed */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(33, 150, 243, 0.1)', color: '#2196f3' }}>
-                <Clock size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Confirmed Projects</h4>
-                <div className="stat-value">{confirmedCount}</div>
-                <div className="stat-subtext">Pending development</div>
-              </div>
-            </Motion.div>
-
-            {/* Building */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 193, 7, 0.1)', color: '#ffc107' }}>
-                <FolderKanban size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Building Projects</h4>
-                <div className="stat-value">{buildingCount}</div>
-                <div className="stat-subtext">Currently in development</div>
-              </div>
-            </Motion.div>
-
-            {/* Completed */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(76, 175, 80, 0.1)', color: '#4caf50' }}>
-                <CheckCircle2 size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Completed Projects</h4>
-                <div className="stat-value">{completedCount}</div>
-                <div className="stat-subtext">Live wedding websites</div>
-              </div>
-            </Motion.div>
-
-            {/* Total Charged */}
+            {/* 2. Total Revenue (Verified payments only) */}
             <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
               <div className="wedding-stat-icon" style={{ background: 'rgba(156, 39, 176, 0.1)', color: '#ba68c8' }}>
                 <IndianRupee size={28} />
               </div>
               <div className="wedding-stat-info">
-                <h4>Total Amount Charged</h4>
-                <div className="stat-value">{formatCurrency(totalCharged)}</div>
-                <div className="stat-subtext">Customer gross volume</div>
+                <h4>Total Revenue</h4>
+                <div className="stat-value">{formatCurrency(totalRevenue)}</div>
+                <div className="stat-subtext">Verified customer payments</div>
               </div>
             </Motion.div>
 
-            {/* WebRyza Revenue */}
+            {/* 3. Total Partner Commission */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(0, 200, 255, 0.1)', color: '#00c8ff' }}>
+                <HandCoins size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Total Partner Commission</h4>
+                <div className="stat-value" style={{ color: '#00c8ff' }}>{formatCurrency(totalPartnerCommission)}</div>
+                <div className="stat-subtext">Fixed ₹500 per partner order</div>
+              </div>
+            </Motion.div>
+
+            {/* 4. Total WebRyza Revenue */}
             <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
               <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.12)', color: 'var(--accent-neon)' }}>
                 <TrendingUp size={28} />
               </div>
               <div className="wedding-stat-info">
-                <h4>WebRyza Revenue</h4>
+                <h4>Total WebRyza Revenue</h4>
                 <div className="stat-value" style={{ color: 'var(--accent-neon)' }}>
                   {formatCurrency(totalWebRyzaRevenue)}
                 </div>
-                <div className="stat-subtext">WebRyza commission share</div>
+                <div className="stat-subtext">Net verified revenue</div>
               </div>
             </Motion.div>
 
-            {/* Amount Received */}
+            {/* 5. Payments Verification Pending */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 179, 0, 0.12)', color: '#ffb300' }}>
+                <Clock size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Payments Verification Pending</h4>
+                <div className="stat-value" style={{ color: paymentsVerificationPendingCount > 0 ? '#ffb300' : 'inherit' }}>
+                  {paymentsVerificationPendingCount}
+                </div>
+                <div className="stat-subtext">Requires admin review</div>
+              </div>
+            </Motion.div>
+
+            {/* 6. Payments Verified */}
             <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
               <div className="wedding-stat-icon" style={{ background: 'rgba(76, 175, 80, 0.12)', color: '#4caf50' }}>
+                <CheckCircle2 size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Payments Verified</h4>
+                <div className="stat-value" style={{ color: '#4caf50' }}>
+                  {paymentsVerifiedCount}
+                </div>
+                <div className="stat-subtext">Confirmed bank receipts</div>
+              </div>
+            </Motion.div>
+
+            {/* 7. Payments Rejected */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 77, 79, 0.12)', color: '#ff4d4f' }}>
+                <XCircle size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Payments Rejected</h4>
+                <div className="stat-value" style={{ color: paymentsRejectedCount > 0 ? '#ff4d4f' : 'inherit' }}>
+                  {paymentsRejectedCount}
+                </div>
+                <div className="stat-subtext">Declined submissions</div>
+              </div>
+            </Motion.div>
+
+            {/* 8. Wedding Videos Pending */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 193, 7, 0.1)', color: '#ffc107' }}>
+                <Film size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Wedding Videos Pending</h4>
+                <div className="stat-value" style={{ color: weddingVideosPendingCount > 0 ? '#ffc107' : 'inherit' }}>
+                  {weddingVideosPendingCount}
+                </div>
+                <div className="stat-subtext">Production queue</div>
+              </div>
+            </Motion.div>
+
+            {/* 9. Wedding Videos Completed */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
+                <Video size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Wedding Videos Completed</h4>
+                <div className="stat-value" style={{ color: 'var(--accent-neon)' }}>
+                  {weddingVideosCompletedCount}
+                </div>
+                <div className="stat-subtext">Live website videos</div>
+              </div>
+            </Motion.div>
+
+            {/* 10. Total Partners */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(33, 150, 243, 0.1)', color: '#2196f3' }}>
+                <Users size={28} />
+              </div>
+              <div className="wedding-stat-info">
+                <h4>Total Partners</h4>
+                <div className="stat-value">{totalPartnersCount}</div>
+                <div className="stat-subtext">Registered printer shops</div>
+              </div>
+            </Motion.div>
+
+            {/* 11. Total Partner Payouts */}
+            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+              <div className="wedding-stat-icon" style={{ background: 'rgba(50, 215, 75, 0.1)', color: '#32d74b' }}>
                 <CreditCard size={28} />
               </div>
               <div className="wedding-stat-info">
-                <h4>Amount Received</h4>
-                <div className="stat-value" style={{ color: '#4caf50' }}>
-                  {formatCurrency(totalReceived)}
-                </div>
-                <div className="stat-subtext">Collected from partners</div>
-              </div>
-            </Motion.div>
-
-            {/* Pending Amount */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 77, 79, 0.12)', color: '#ff4d4f' }}>
-                <AlertCircle size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Pending Amount</h4>
-                <div className="stat-value" style={{ color: pendingAmount > 0 ? '#ff4d4f' : '#4caf50' }}>
-                  {formatCurrency(pendingAmount)}
-                </div>
-                <div className="stat-subtext">Outstanding dues</div>
+                <h4>Total Partner Payouts</h4>
+                <div className="stat-value" style={{ color: '#32d74b' }}>{formatCurrency(totalPartnerPayouts)}</div>
+                <div className="stat-subtext">{settlements.length} manual payouts settled</div>
               </div>
             </Motion.div>
           </div>

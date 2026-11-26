@@ -20,6 +20,8 @@ import WeddingCardsLayout from './pages/admin/wedding/WeddingCardsLayout';
 import WeddingOverview from './pages/admin/wedding/WeddingOverview';
 import WeddingProjects from './pages/admin/wedding/WeddingProjects';
 import WeddingPartners from './pages/admin/wedding/WeddingPartners';
+import PartnerSettlements from './pages/admin/wedding/PartnerSettlements';
+import PaymentSettings from './pages/admin/wedding/PaymentSettings';
 
 // Public Layout
 function PublicLayout() {
@@ -62,6 +64,8 @@ function App() {
                 <Route index element={<WeddingOverview />} />
                 <Route path="projects" element={<WeddingProjects />} />
                 <Route path="partners" element={<WeddingPartners />} />
+                <Route path="settlements" element={<PartnerSettlements />} />
+                <Route path="payment-settings" element={<PaymentSettings />} />
               </Route>
               <Route path="trash" element={<Trash />} />
             </Route>

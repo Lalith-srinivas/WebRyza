@@ -17,6 +17,92 @@ export const MINIMUM_CHARGE = 1500;
 export const COMMISSION_TIER_THRESHOLD = 2000;
 export const TIER_1_WEBRYZA_SHARE = 1000; // Under ₹2,000
 export const TIER_2_WEBRYZA_SHARE = 1500; // ₹2,000 and above
+export const FIXED_PARTNER_COMMISSION = 500; // Fixed partner commission for verified orders
+
+/**
+ * Calculates fixed ₹500 partner commission and WebRyza revenue for verified orders.
+ * 
+ * Rules:
+ * - Partner receives fixed ₹500 per verified order if associated with a partner.
+ * - WebRyza receives customerPaymentAmount - ₹500.
+ * - If no partner: Partner = ₹0, WebRyza = full payment amount.
+ * - Minimum payment amount must be at least ₹500 to qualify. No negative revenue.
+ * 
+ * @param {number|string} paymentAmount - Actual customer payment amount
+ * @param {boolean} hasPartner - Whether an associated partner exists
+ * @returns {object} { partnerCommission, webryzaRevenue, isEligible }
+ */
+export function calculateFixedPartnerCommission(paymentAmount, hasPartner = false) {
+  const amount = Math.max(0, Number(paymentAmount) || 0);
+
+  if (!hasPartner || amount < FIXED_PARTNER_COMMISSION) {
+    return {
+      partnerCommission: 0,
+      webryzaRevenue: amount,
+      isEligible: false
+    };
+  }
+
+  const partnerCommission = FIXED_PARTNER_COMMISSION;
+  const webryzaRevenue = Math.max(0, amount - partnerCommission);
+
+  return {
+    partnerCommission,
+    webryzaRevenue,
+    isEligible: true
+  };
+}
+
+/**
+ * Resolves the commission breakdown for any wedding order, preserving historical
+ * records without silent recalculations, and respecting the verified commission snapshot.
+ * 
+ * @param {object} order - Wedding order record
+ * @returns {object} { partnerCommission, webryzaRevenue, status, calculatedAt }
+ */
+export function getOrderCommission(order) {
+  if (!order) {
+    return { partnerCommission: 0, webryzaRevenue: 0, status: 'Unpaid' };
+  }
+
+  // 1. Check for explicit commission object stored during verification
+  if (order.commission && typeof order.commission.partnerCommission === 'number') {
+    return {
+      partnerCommission: order.commission.partnerCommission,
+      webryzaRevenue: order.commission.webryzaRevenue ?? Math.max(0, (Number(order.amountCharged) || 0) - order.commission.partnerCommission),
+      status: order.commission.status || (order.paymentVerificationStatus === 'verified' ? 'Verified' : 'Unpaid'),
+      calculatedAt: order.commission.calculatedAt
+    };
+  }
+
+  // 2. Check for historical recorded commission
+  if (typeof order.partnerCommission === 'number' && typeof order.webryzaShare === 'number') {
+    return {
+      partnerCommission: order.partnerCommission,
+      webryzaRevenue: order.webryzaShare,
+      status: order.paymentVerificationStatus === 'verified' ? 'Verified' : 'Unpaid'
+    };
+  }
+
+  // 3. For newly verified records without recorded commission snapshot
+  const hasPartner = Boolean(order.partnerId && order.partnerId !== 'direct');
+  const amount = Number(order.amountCharged) || Number(order.amountReceivedByWebryza) || 0;
+
+  if (order.paymentVerificationStatus === 'verified' || order.paymentStatus === 'paid') {
+    const fixed = calculateFixedPartnerCommission(amount, hasPartner);
+    return {
+      partnerCommission: fixed.partnerCommission,
+      webryzaRevenue: fixed.webryzaRevenue,
+      status: 'Verified'
+    };
+  }
+
+  return {
+    partnerCommission: 0,
+    webryzaRevenue: 0,
+    status: 'Unpaid'
+  };
+}
 
 /**
  * Calculates WebRyza share, partner commission, pending amount, and payment status.

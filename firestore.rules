@@ -113,5 +113,27 @@ service cloud.firestore {
       // Partners can read recorded payment receipts for their own projects only
       allow read: if isPartnerRecordOwner(resource.data.partnerId);
     }
+
+    // ==================================================
+    // 6. App Settings (e.g. payment_config)
+    // ==================================================
+    match /app_settings/{settingId} {
+      // Public / customers can read payment configuration to display the active WebRyza UPI
+      allow read: if true;
+
+      // Only administrators can update application settings
+      allow write: if isAdmin();
+    }
+
+    // ==================================================
+    // 7. Partner Settlements Collection
+    // ==================================================
+    match /partner_settlements/{settlementId} {
+      // Only administrators can record or update payouts
+      allow read, write: if isAdmin();
+
+      // Partners can read their own settlement payout records
+      allow read: if isPartnerRecordOwner(resource.data.partnerId);
+    }
   }
 }

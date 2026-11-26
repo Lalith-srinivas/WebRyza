@@ -22,21 +22,35 @@ import {
   AlertCircle,
   CreditCard,
   Loader2,
-  Film
+  Film,
+  ShieldCheck,
+  Eye,
+  ZoomIn,
+  XCircle,
+  FileImage,
+  Check
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
 import { 
   calculateCommission, 
+  calculateFixedPartnerCommission,
+  getOrderCommission,
   formatCurrency, 
   formatWeddingDate, 
   formatDateForInput,
-  MINIMUM_CHARGE 
+  MINIMUM_CHARGE,
+  FIXED_PARTNER_COMMISSION
 } from '../../../utils/weddingCommission';
 import { 
   fetchPaymentsForCard, 
   updateWeddingCard, 
   deleteWeddingPayment,
   updateWeddingVideo,
-  removeWeddingVideo
+  removeWeddingVideo,
+  fetchSignedProofUrl,
+  verifyWeddingPayment,
+  rejectWeddingPayment,
+  updateVideoProductionStatus
 } from '../../../services/weddingService';
 import {
   uploadWeddingVideo,
@@ -93,7 +107,20 @@ export default function WeddingProjectDetailModal({
   });
   const [showAddEvent, setShowAddEvent] = useState(false);
 
-  // Video Management states
+  // Auth & Admin Context
+  const { currentUser } = useAuth();
+
+  // Payment Verification & Proof Screenshot states
+  const [proofSignedUrl, setProofSignedUrl] = useState('');
+  const [loadingProofUrl, setLoadingProofUrl] = useState(false);
+  const [proofError, setProofError] = useState('');
+  const [showProofModal, setShowProofModal] = useState(false);
+  const [isVerifyingPayment, setIsVerifyingPayment] = useState(false);
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [isRejectingPayment, setIsRejectingPayment] = useState(false);
+
+  // Video Management & Production states
   const fileInputRef = useRef(null);
   const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -103,6 +130,23 @@ export default function WeddingProjectDetailModal({
   const [isRemovingVideo, setIsRemovingVideo] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [videoError, setVideoError] = useState('');
+  const [isUpdatingVideoStatus, setIsUpdatingVideoStatus] = useState(false);
+  const [videoStatusWarning, setVideoStatusWarning] = useState('');
+
+  const loadProofUrl = async (publicId) => {
+    if (!publicId) return;
+    setLoadingProofUrl(true);
+    setProofError('');
+    try {
+      const signed = await fetchSignedProofUrl(publicId, 'image', 'upload');
+      setProofSignedUrl(signed);
+    } catch (err) {
+      console.warn('Could not generate signed proof URL:', err);
+      setProofError(err.message || 'Failed to load secure payment screenshot.');
+    } finally {
+      setLoadingProofUrl(false);
+    }
+  };
 
   useEffect(() => {
     if (!project || !isOpen) return;
@@ -134,6 +178,24 @@ export default function WeddingProjectDetailModal({
     setUploadProgress(0);
     setShowRemoveConfirm(false);
     setVideoError('');
+    setVideoStatusWarning('');
+    setShowRejectModal(false);
+    setRejectionReason('');
+    setProofSignedUrl('');
+    setProofError('');
+
+    // Fetch Cloudinary payment proof if present
+    const proofPublicId = project.paymentProof?.cloudinaryPublicId || 
+                          project.paymentProof?.publicId || 
+                          project.paymentScreenshotPublicId || 
+                          project.screenshotPublicId;
+
+    if (proofPublicId) {
+      loadProofUrl(proofPublicId);
+    } else if (project.paymentProof?.url || project.paymentProof?.secureUrl || project.paymentProofUrl) {
+      setProofSignedUrl(project.paymentProof?.url || project.paymentProof?.secureUrl || project.paymentProofUrl);
+    }
+
     loadPayments(project.id);
   }, [project, isOpen]);
 
@@ -191,6 +253,143 @@ export default function WeddingProjectDetailModal({
   const currentCharged = Number(editableDetails.amountCharged) || Number(project?.amountCharged) || 0;
   const currentReceived = Number(project?.amountReceivedByWebryza) || 0;
   const liveCommission = calculateCommission(currentCharged, currentReceived);
+  const commInfo = getOrderCommission(project);
+  const hasPartner = Boolean(project?.partnerId && project.partnerId !== 'direct');
+
+  // Verify payment handler (Idempotent, calculates fixed ₹500 commission, audit tracked)
+  const handleVerifyPayment = async () => {
+    if (!project?.id) return;
+    const amount = Number(project.paymentAmount || project.amountCharged || 1500);
+    const partnerComm = hasPartner && amount >= FIXED_PARTNER_COMMISSION ? FIXED_PARTNER_COMMISSION : 0;
+    const webryzaRev = Math.max(0, amount - partnerComm);
+
+    const confirmMsg = `Verify Payment for ${project.brideName} & ${project.groomName}?\n\n` +
+      `• Verified Payment Amount: ${formatCurrency(amount)}\n` +
+      `• Partner Commission: ${formatCurrency(partnerComm)} (Fixed ₹500)\n` +
+      `• WebRyza Net Revenue: ${formatCurrency(webryzaRev)}\n\n` +
+      `Ensure you have independently confirmed this transaction in WebRyza's bank/UPI account before approving.`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    try {
+      setIsVerifyingPayment(true);
+      await verifyWeddingPayment(project.id, {
+        adminUid: currentUser?.email || currentUser?.uid || 'admin',
+        amount,
+        transactionRef: project.transactionRef || project.utrNumber || ''
+      });
+
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: `Payment verified! Recorded ₹${partnerComm} partner commission.`
+        });
+      }
+      if (onProjectUpdated) {
+        onProjectUpdated();
+      }
+    } catch (err) {
+      console.error('Payment verification error:', err);
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: err.message || 'Payment verification failed.'
+        });
+      }
+    } finally {
+      setIsVerifyingPayment(false);
+    }
+  };
+
+  // Reject payment handler (Mandatory rejection reason, audit tracked)
+  const handleRejectPaymentSubmit = async (e) => {
+    e.preventDefault();
+    if (!rejectionReason.trim()) {
+      alert('Please enter a valid rejection reason.');
+      return;
+    }
+
+    try {
+      setIsRejectingPayment(true);
+      await rejectWeddingPayment(project.id, {
+        adminUid: currentUser?.email || currentUser?.uid || 'admin',
+        rejectionReason: rejectionReason.trim()
+      });
+
+      setShowRejectModal(false);
+      setRejectionReason('');
+
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: 'Payment rejected. Record marked as rejected.'
+        });
+      }
+      if (onProjectUpdated) {
+        onProjectUpdated();
+      }
+    } catch (err) {
+      console.error('Payment rejection error:', err);
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: err.message || 'Payment rejection failed.'
+        });
+      }
+    } finally {
+      setIsRejectingPayment(false);
+    }
+  };
+
+  // Update video production status handler (Rule enforcement: Cannot start before payment verification)
+  const handleVideoProductionStatusChange = async (newStatus) => {
+    setVideoStatusWarning('');
+    if (project.videoRequired === false) {
+      setVideoStatusWarning('Customer opted out of wedding video (No Need).');
+      return;
+    }
+
+    if (newStatus !== 'pending' && project.paymentVerificationStatus !== 'verified') {
+      const errorMsg = 'Video production cannot start before payment verification.';
+      setVideoStatusWarning(errorMsg);
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: errorMsg
+        });
+      }
+      return;
+    }
+
+    try {
+      setIsUpdatingVideoStatus(true);
+      await updateVideoProductionStatus(project.id, {
+        status: newStatus,
+        adminUid: currentUser?.email || currentUser?.uid || 'admin'
+      });
+
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: `Video production status updated to ${newStatus === 'in_production' ? 'In Production' : newStatus}!`
+        });
+      }
+      if (onProjectUpdated) {
+        onProjectUpdated();
+      }
+    } catch (err) {
+      console.error('Failed to update video production status:', err);
+      setVideoStatusWarning(err.message || 'Failed to update video status.');
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          message: err.message || 'Failed to update video status.'
+        });
+      }
+    } finally {
+      setIsUpdatingVideoStatus(false);
+    }
+  };
 
   const handleSaveChanges = async () => {
     if (Number(editableDetails.amountCharged) < MINIMUM_CHARGE) {
@@ -1033,32 +1232,233 @@ export default function WeddingProjectDetailModal({
           )}
         </div>
 
-        {/* SECTION E: PRICING INFORMATION & COMMISSION */}
+        {/* SECTION E: PAYMENT INFORMATION, SCREENSHOT & FIXED COMMISSION */}
         <div className="modal-section">
-          <div className="modal-section-title">
-            <IndianRupee size={18} /> E. Pricing & WebRyza Commission Information
+          <div className="modal-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <IndianRupee size={18} /> E. Payment Information & Verification
+            </div>
+            <div>
+              {project.paymentVerificationStatus === 'verified' ? (
+                <span className="badge badge-confirmed" style={{ fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: 'rgba(57, 255, 20, 0.15)', color: 'var(--accent-neon)', border: '1px solid rgba(57, 255, 20, 0.4)', padding: '0.35rem 0.75rem', borderRadius: '8px' }}>
+                  <CheckCircle2 size={14} /> Payment Verified
+                </span>
+              ) : project.paymentVerificationStatus === 'rejected' ? (
+                <span className="badge" style={{ fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', border: '1px solid rgba(255, 77, 79, 0.4)', padding: '0.35rem 0.75rem', borderRadius: '8px' }}>
+                  <XCircle size={14} /> Payment Rejected
+                </span>
+              ) : (
+                <span className="badge badge-partial" style={{ fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: 'rgba(255, 179, 0, 0.15)', color: '#ffb300', border: '1px solid rgba(255, 179, 0, 0.4)', padding: '0.35rem 0.75rem', borderRadius: '8px' }}>
+                  <Clock size={14} /> Verification Pending
+                </span>
+              )}
+            </div>
           </div>
 
-          {isEditing && (
-            <div className="admin-form" style={{ marginBottom: '1rem' }}>
-              <div className="form-group">
-                <label>Correct Amount Charged to Customer (Min ₹1,500) *</label>
-                <input
-                  type="number"
-                  name="amountCharged"
-                  min="1500"
-                  step="any"
-                  value={editableDetails.amountCharged}
-                  onChange={handleInputChange}
-                  required
-                />
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Under ₹2,000 = ₹1,000 WebRyza Share. ₹2,000 & above = ₹1,500 WebRyza Share.
-                </span>
+          {/* Payment Details & Cloudinary Proof Layout */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
+            {/* Payment Metadata Card */}
+            <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem' }}>
+              <h5 style={{ margin: '0 0 1rem 0', fontSize: '0.95rem', color: 'var(--accent-neon)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <CreditCard size={16} /> Transaction Metadata
+              </h5>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '1rem', fontSize: '0.88rem' }}>
+                <div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Payment Amount</div>
+                  <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
+                    {formatCurrency(project.paymentAmount || project.amountCharged)}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>WebRyza UPI ID</div>
+                  <div style={{ fontFamily: 'monospace', color: 'white', fontSize: '0.82rem' }}>
+                    {project.upiId || project.paymentUpiId || 'webryza@upi'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>UPI Display Name</div>
+                  <div style={{ fontWeight: 500 }}>
+                    {project.upiDisplayName || 'WebRyza'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Transaction Ref / UTR</div>
+                  <div style={{ fontFamily: 'monospace', color: 'var(--accent-neon)', fontWeight: 600, fontSize: '0.82rem' }}>
+                    {project.transactionRef || project.utrNumber || 'Not Provided'}
+                  </div>
+                </div>
+                <div style={{ gridColumn: 'span 2' }}>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Payment Submitted</div>
+                  <div>{formatWeddingDate(project.paymentSubmittedAt || project.createdAt, true)}</div>
+                </div>
+              </div>
+
+              {/* Verification Audit Note */}
+              {project.paymentVerificationStatus === 'verified' && (
+                <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.06)', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  Verified by: <strong style={{ color: '#fff' }}>{project.verifiedBy || 'admin'}</strong> on {formatWeddingDate(project.verifiedAt, true)}
+                </div>
+              )}
+
+              {project.paymentVerificationStatus === 'rejected' && (
+                <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255, 77, 79, 0.2)', fontSize: '0.8rem', color: '#ff4d4f' }}>
+                  <strong>Rejection Reason:</strong> {project.rejectionReason || 'Transaction could not be verified.'}
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                    Rejected by {project.rejectedBy || 'admin'} on {formatWeddingDate(project.rejectedAt, true)}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Cloudinary Payment Screenshot Card */}
+            <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <h5 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--accent-neon)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <FileImage size={16} /> Payment Screenshot
+                </h5>
+                {(project.paymentProof?.cloudinaryPublicId || project.paymentScreenshotPublicId || project.screenshotPublicId) && (
+                  <button
+                    type="button"
+                    onClick={() => loadProofUrl(project.paymentProof?.cloudinaryPublicId || project.paymentScreenshotPublicId || project.screenshotPublicId)}
+                    disabled={loadingProofUrl}
+                    style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer' }}
+                    title="Refresh signed short-lived URL"
+                  >
+                    <RefreshCw size={12} className={loadingProofUrl ? 'spin' : ''} />
+                    Refresh Link
+                  </button>
+                )}
+              </div>
+
+              {loadingProofUrl ? (
+                <div style={{ flex: 1, minHeight: '140px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', gap: '0.5rem' }}>
+                  <Loader2 size={24} className="spin" style={{ color: 'var(--accent-neon)' }} />
+                  <span style={{ fontSize: '0.82rem' }}>Requesting secure signed URL from Cloudinary...</span>
+                </div>
+              ) : proofSignedUrl ? (
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                  <div 
+                    onClick={() => setShowProofModal(true)}
+                    style={{ position: 'relative', cursor: 'pointer', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border-color)', width: '100%', maxHeight: '160px', background: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    <img 
+                      src={proofSignedUrl} 
+                      alt="Payment screenshot proof" 
+                      style={{ maxWidth: '100%', maxHeight: '160px', objectFit: 'contain' }}
+                      onError={() => setProofError('Screenshot link expired or failed to load. Click Refresh Link above.')}
+                    />
+                    <div style={{ position: 'absolute', bottom: '6px', right: '6px', background: 'rgba(0,0,0,0.7)', borderRadius: '6px', padding: '0.2rem 0.4rem', color: '#fff', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                      <ZoomIn size={12} /> Click to Enlarge
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '0.6rem', display: 'flex', gap: '0.5rem', width: '100%', justifyContent: 'center' }}>
+                    <button 
+                      type="button" 
+                      className="btn btn-secondary btn-sm" 
+                      onClick={() => setShowProofModal(true)}
+                      style={{ fontSize: '0.8rem', padding: '0.3rem 0.75rem' }}
+                    >
+                      <Eye size={13} style={{ marginRight: '0.3rem' }} /> View Fullscreen
+                    </button>
+                    <a 
+                      href={proofSignedUrl} 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontSize: '0.8rem', padding: '0.3rem 0.75rem' }}
+                    >
+                      <ExternalLink size={13} style={{ marginRight: '0.3rem' }} /> Open Tab
+                    </a>
+                  </div>
+                </div>
+              ) : proofError ? (
+                <div style={{ flex: 1, minHeight: '140px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#ff4d4f', textAlign: 'center', padding: '1rem', background: 'rgba(255, 77, 79, 0.05)', borderRadius: '10px' }}>
+                  <AlertCircle size={22} style={{ marginBottom: '0.4rem' }} />
+                  <span style={{ fontSize: '0.82rem' }}>{proofError}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pid = project.paymentProof?.cloudinaryPublicId || project.paymentScreenshotPublicId || project.screenshotPublicId;
+                      if (pid) loadProofUrl(pid);
+                    }}
+                    className="btn btn-secondary btn-sm"
+                    style={{ marginTop: '0.6rem', fontSize: '0.78rem' }}
+                  >
+                    Retry Loading
+                  </button>
+                </div>
+              ) : (
+                <div style={{ flex: 1, minHeight: '140px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', textAlign: 'center', border: '1px dashed rgba(255, 255, 255, 0.1)', borderRadius: '10px', padding: '1rem' }}>
+                  <FileImage size={24} style={{ opacity: 0.4, marginBottom: '0.4rem' }} />
+                  <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>No Payment Screenshot Uploaded</span>
+                  <span style={{ fontSize: '0.75rem', marginTop: '0.2rem' }}>Customer submitted order without attaching a screenshot receipt.</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Payment Verification Action Bar */}
+          <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <ShieldCheck size={18} style={{ color: 'var(--accent-neon)' }} />
+                Admin Payment Verification
+              </div>
+              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+                {project.paymentVerificationStatus === 'verified'
+                  ? 'This transaction has been verified. Partner commission and WebRyza revenue are locked and recorded.'
+                  : 'Independently check the WebRyza bank/UPI account statement before confirming.'}
               </div>
             </div>
-          )}
 
+            <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+              {project.paymentVerificationStatus !== 'verified' ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: 'rgba(255, 77, 79, 0.2)', color: '#ff4d4f', border: '1px solid rgba(255, 77, 79, 0.4)', padding: '0.5rem 1rem', borderRadius: '8px', fontWeight: 600 }}
+                    onClick={() => setShowRejectModal(true)}
+                    disabled={isVerifyingPayment || isRejectingPayment}
+                  >
+                    <XCircle size={15} style={{ marginRight: '0.3rem' }} />
+                    Reject Payment
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ padding: '0.5rem 1.25rem', borderRadius: '8px', fontWeight: 600 }}
+                    onClick={handleVerifyPayment}
+                    disabled={isVerifyingPayment || isRejectingPayment}
+                  >
+                    {isVerifyingPayment ? (
+                      <>
+                        <Loader2 size={15} className="spin" style={{ marginRight: '0.3rem' }} />
+                        Verifying...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={15} style={{ marginRight: '0.3rem' }} />
+                        Verify Payment
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.3)', fontSize: '0.8rem' }}
+                  onClick={() => setShowRejectModal(true)}
+                  disabled={isVerifyingPayment || isRejectingPayment}
+                >
+                  Correction: Reject / Reset Verification
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Pricing & Fixed Commission Snapshot */}
           <div className="partner-stats-row" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
             <div className="partner-stat-item">
               <div className="label">Amount Charged</div>
@@ -1067,15 +1467,15 @@ export default function WeddingProjectDetailModal({
               </div>
             </div>
             <div className="partner-stat-item">
-              <div className="label">WebRyza Share</div>
+              <div className="label">WebRyza Revenue</div>
               <div className="val" style={{ color: 'var(--accent-neon)' }}>
-                {formatCurrency(isEditing ? liveCommission.webryzaShare : project.webryzaShare)}
+                {formatCurrency(commInfo.webryzaRevenue)}
               </div>
             </div>
             <div className="partner-stat-item">
               <div className="label">Partner Commission</div>
-              <div className="val" style={{ color: 'var(--text-primary)' }}>
-                {formatCurrency(isEditing ? liveCommission.partnerCommission : project.partnerCommission)}
+              <div className="val" style={{ color: hasPartner ? '#00c8ff' : 'var(--text-secondary)' }}>
+                {hasPartner ? formatCurrency(commInfo.partnerCommission) : '₹0 (Direct)'}
               </div>
             </div>
             <div className="partner-stat-item">
@@ -1085,9 +1485,9 @@ export default function WeddingProjectDetailModal({
               </div>
             </div>
             <div className="partner-stat-item">
-              <div className="label">Remaining Due</div>
-              <div className="val" style={{ color: (project.amountDueToWebryza || 0) > 0 ? '#ff4d4f' : '#4caf50' }}>
-                {formatCurrency(isEditing ? liveCommission.amountDueToWebryza : project.amountDueToWebryza)}
+              <div className="label">Commission Status</div>
+              <div className="val" style={{ color: commInfo.status === 'Verified' ? '#4caf50' : '#ffb300', fontSize: '0.95rem' }}>
+                {commInfo.status}
               </div>
             </div>
           </div>
@@ -1110,7 +1510,7 @@ export default function WeddingProjectDetailModal({
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Loading payment history...</div>
             ) : payments.length === 0 ? (
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', padding: '0.5rem 0' }}>
-                No payments have been recorded for this project yet. WebRyza share is currently unpaid.
+                No manual ledger payments recorded yet.
               </div>
             ) : (
               <div className="admin-table-container">
@@ -1327,7 +1727,7 @@ export default function WeddingProjectDetailModal({
                 padding: '1.25rem' 
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.25rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.25rem', marginBottom: '1.25rem' }}>
                 <div className="info-item">
                   <div className="info-label">Video Required</div>
                   <div className="info-value" style={{ fontWeight: 700, color: '#4caf50', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1344,17 +1744,81 @@ export default function WeddingProjectDetailModal({
                 <div className="info-item">
                   <div className="info-label">Video Production Status</div>
                   <div className="info-value">
-                    {hasUploadedVideo ? (
-                      <span className="status-badge completed" style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}>
-                        Uploaded
+                    {project.videoProductionStatus === 'completed' || hasUploadedVideo ? (
+                      <span className="status-badge completed" style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem' }}>
+                        Completed
+                      </span>
+                    ) : project.videoProductionStatus === 'in_production' ? (
+                      <span className="status-badge building" style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', background: 'rgba(0, 200, 255, 0.15)', color: '#00c8ff', borderColor: 'rgba(0, 200, 255, 0.4)' }}>
+                        In Production
                       </span>
                     ) : (
-                      <span className="status-badge building" style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}>
+                      <span className="status-badge building" style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem' }}>
                         Pending
                       </span>
                     )}
                   </div>
                 </div>
+              </div>
+
+              {/* Video Production Status Management Controls */}
+              <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', paddingTop: '1rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      Update Video Production Status:
+                    </span>
+                    {project.paymentVerificationStatus !== 'verified' && (
+                      <div style={{ fontSize: '0.78rem', color: '#ffb300', marginTop: '0.2rem' }}>
+                        ⚠️ Payment must be verified before moving video to In Production or Completed.
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${(!project.videoProductionStatus || project.videoProductionStatus === 'pending') && !hasUploadedVideo ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                      onClick={() => handleVideoProductionStatusChange('pending')}
+                      disabled={isUpdatingVideoStatus}
+                    >
+                      Pending
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${project.videoProductionStatus === 'in_production' ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                      onClick={() => handleVideoProductionStatusChange('in_production')}
+                      disabled={isUpdatingVideoStatus}
+                    >
+                      In Production
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${project.videoProductionStatus === 'completed' || hasUploadedVideo ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem' }}
+                      onClick={() => handleVideoProductionStatusChange('completed')}
+                      disabled={isUpdatingVideoStatus}
+                    >
+                      Completed
+                    </button>
+                  </div>
+                </div>
+
+                {videoStatusWarning && (
+                  <div style={{ marginTop: '0.6rem', padding: '0.5rem 0.75rem', borderRadius: '8px', background: 'rgba(255, 77, 79, 0.1)', color: '#ff4d4f', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <AlertCircle size={14} />
+                    <span>{videoStatusWarning}</span>
+                  </div>
+                )}
+
+                {project.videoCompletedAt && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.6rem' }}>
+                    Completed on: <span style={{ color: '#fff' }}>{formatWeddingDate(project.videoCompletedAt, true)}</span>
+                    {project.videoCompletedBy && <span> by {project.videoCompletedBy}</span>}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1696,6 +2160,141 @@ export default function WeddingProjectDetailModal({
           </div>
         </div>
       </Motion.div>
+
+      {/* Cloudinary Payment Screenshot Lightbox Modal */}
+      {showProofModal && proofSignedUrl && (
+        <div 
+          className="wedding-modal-backdrop" 
+          onClick={() => setShowProofModal(false)}
+          style={{ zIndex: 99999, position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}
+        >
+          <div 
+            className="glass-card" 
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '850px', width: '100%', background: '#121212', border: '1px solid var(--border-color)', borderRadius: '18px', padding: '1.75rem', position: 'relative' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <h4 style={{ margin: 0, fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--accent-neon)' }}>
+                <FileImage size={20} />
+                Payment Screenshot Proof
+              </h4>
+              <button 
+                onClick={() => setShowProofModal(false)}
+                style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: '0.25rem' }}
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <div style={{ background: '#000', borderRadius: '12px', overflow: 'hidden', textAlign: 'center', maxHeight: '70vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <img 
+                src={proofSignedUrl} 
+                alt="Payment proof screenshot" 
+                style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', display: 'block' }} 
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Generated via short-lived authenticated Cloudinary delivery URL.
+              </span>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <a 
+                  href={proofSignedUrl} 
+                  target="_blank" 
+                  rel="noopener noreferrer" 
+                  className="btn btn-secondary btn-sm"
+                >
+                  <ExternalLink size={14} style={{ marginRight: '0.3rem' }} />
+                  Open in New Tab
+                </a>
+                <button 
+                  type="button" 
+                  className="btn btn-primary btn-sm" 
+                  onClick={() => setShowProofModal(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payment Rejection Reason Modal */}
+      {showRejectModal && (
+        <div 
+          className="wedding-modal-backdrop" 
+          onClick={() => !isRejectingPayment && setShowRejectModal(false)}
+          style={{ zIndex: 99999, position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}
+        >
+          <div 
+            className="glass-card" 
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '480px', width: '100%', background: '#181818', border: '1px solid rgba(255, 77, 79, 0.35)', borderRadius: '18px', padding: '1.75rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <h4 style={{ margin: 0, color: '#ff4d4f', fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <XCircle size={20} />
+                Reject Payment Verification
+              </h4>
+              <button 
+                onClick={() => !isRejectingPayment && setShowRejectModal(false)}
+                disabled={isRejectingPayment}
+                style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer', padding: '0.25rem' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: '1.5', margin: '0 0 1rem 0' }}>
+              Please provide a specific reason for rejecting this payment (e.g. UTR not found on bank statement, payment amount mismatch, blurry screenshot).
+            </p>
+
+            <form onSubmit={handleRejectPaymentSubmit}>
+              <textarea
+                value={rejectionReason}
+                onChange={(e) => setRejectionReason(e.target.value)}
+                placeholder="Enter mandatory rejection reason..."
+                required
+                rows="3"
+                disabled={isRejectingPayment}
+                style={{
+                  width: '100%',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-color)',
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  color: '#fff',
+                  fontSize: '0.9rem',
+                  outline: 'none',
+                  resize: 'vertical',
+                  marginBottom: '1.25rem'
+                }}
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShowRejectModal(false)}
+                  disabled={isRejectingPayment}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-sm"
+                  style={{ background: '#ff4d4f', color: '#fff', border: 'none', fontWeight: 600 }}
+                  disabled={isRejectingPayment}
+                >
+                  {isRejectingPayment ? 'Rejecting...' : 'Confirm Rejection'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

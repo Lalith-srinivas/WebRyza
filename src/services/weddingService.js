@@ -4,10 +4,12 @@ import {
   getDoc, 
   getDocs, 
   addDoc, 
+  setDoc,
   updateDoc, 
   deleteDoc, 
   query, 
   where, 
+  orderBy,
   onSnapshot,
   serverTimestamp, 
   Timestamp,
@@ -15,14 +17,22 @@ import {
 } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { db, auth } from '../firebase';
-import { calculateCommission } from '../utils/weddingCommission';
+import { calculateCommission, calculateFixedPartnerCommission, FIXED_PARTNER_COMMISSION } from '../utils/weddingCommission';
 
 export const PARTNERS_COLLECTION = 'wedding_partners';
 export const CARDS_COLLECTION = 'wedding_cards';
 export const PAYMENTS_COLLECTION = 'wedding_payments';
 export const USERNAMES_COLLECTION = 'partner_usernames';
+export const APP_SETTINGS_COLLECTION = 'app_settings';
+export const SETTLEMENTS_COLLECTION = 'partner_settlements';
 
 export const BASE_REGISTRATION_URL = 'https://cards.webryza.in/?ref=';
+export const DEFAULT_PAYMENT_CONFIG = {
+  upiId: 'webryza@upi',
+  upiDisplayName: 'WebRyza',
+  updatedAt: null,
+  updatedBy: null
+};
 
 /**
  * Normalizes username to lowercase, trimmed, with non-alphanumeric chars stripped (allows _ and -)
@@ -914,4 +924,344 @@ export async function removeWeddingVideo(cardId) {
     updatedAt: serverTimestamp()
   });
 }
+
+/**
+ * Fetches the active WebRyza UPI configuration from app_settings/payment_config
+ */
+export async function fetchPaymentConfig() {
+  try {
+    const configRef = doc(db, APP_SETTINGS_COLLECTION, 'payment_config');
+    const snap = await getDoc(configRef);
+    if (snap.exists()) {
+      return { id: snap.id, ...DEFAULT_PAYMENT_CONFIG, ...snap.data() };
+    }
+    return { ...DEFAULT_PAYMENT_CONFIG };
+  } catch (err) {
+    console.error('Error fetching payment config:', err);
+    return { ...DEFAULT_PAYMENT_CONFIG };
+  }
+}
+
+/**
+ * Updates the active WebRyza UPI configuration in app_settings/payment_config
+ */
+export async function savePaymentConfig({ upiId, upiDisplayName, adminUid }) {
+  if (!upiId || typeof upiId !== 'string' || !upiId.trim()) {
+    throw new Error('A valid UPI ID is required (e.g. webryza@upi).');
+  }
+  const cleanUpiId = upiId.trim().toLowerCase();
+  if (!cleanUpiId.includes('@')) {
+    throw new Error('Invalid UPI ID format. It must contain "@" (e.g. name@bank).');
+  }
+  if (!upiDisplayName || typeof upiDisplayName !== 'string' || !upiDisplayName.trim()) {
+    throw new Error('UPI Display Name is required (e.g. WebRyza).');
+  }
+
+  const configRef = doc(db, APP_SETTINGS_COLLECTION, 'payment_config');
+  const payload = {
+    upiId: cleanUpiId,
+    upiDisplayName: upiDisplayName.trim(),
+    updatedAt: serverTimestamp(),
+    updatedBy: adminUid || auth.currentUser?.email || 'admin'
+  };
+
+  await setDoc(configRef, payload, { merge: true });
+  return payload;
+}
+
+/**
+ * Requests a secure, short-lived signed URL to view private Cloudinary payment screenshots
+ */
+export async function fetchSignedProofUrl(publicId, resourceType = 'image', deliveryType = 'upload') {
+  if (!publicId) throw new Error('Cloudinary publicId is required.');
+
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Authentication required to view payment screenshot.');
+
+  const token = await currentUser.getIdToken();
+  const response = await fetch('/api/cloudinary/view-proof', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ publicId, resourceType, deliveryType })
+  });
+
+  if (!response.ok) {
+    const errData = await response.json().catch(() => ({}));
+    throw new Error(errData.error || 'Failed to generate secure screenshot URL.');
+  }
+
+  const data = await response.json();
+  return data.signedUrl;
+}
+
+/**
+ * Idempotently verifies customer payment, calculates fixed ₹500 partner commission,
+ * and records audit metadata.
+ */
+export async function verifyWeddingPayment(cardId, { adminUid, amount, transactionRef, notes } = {}) {
+  if (!cardId) throw new Error('Wedding card ID is required.');
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  const snap = await getDoc(cardRef);
+  if (!snap.exists()) throw new Error('Wedding project record not found.');
+
+  const data = snap.data();
+
+  // Idempotency check: prevent duplicate commission calculation
+  if (data.paymentVerificationStatus === 'verified') {
+    return {
+      alreadyVerified: true,
+      card: { id: snap.id, ...data }
+    };
+  }
+
+  const verifiedAmount = Number(amount ?? data.paymentAmount ?? data.amountCharged) || 0;
+  const hasPartner = Boolean(data.partnerId && data.partnerId !== 'direct');
+
+  // Compute fixed ₹500 partner commission model
+  const calc = calculateFixedPartnerCommission(verifiedAmount, hasPartner);
+  const partnerCommission = calc.partnerCommission;
+  const webryzaRevenue = calc.webryzaRevenue;
+
+  const updatePayload = {
+    paymentVerificationStatus: 'verified',
+    paymentStatus: 'verified',
+    verifiedAt: serverTimestamp(),
+    verifiedBy: adminUid || auth.currentUser?.email || 'admin',
+    rejectionReason: null,
+    amountReceivedByWebryza: verifiedAmount,
+    amountCharged: data.amountCharged || verifiedAmount,
+    amountDueToWebryza: 0,
+    commission: {
+      partnerCommission,
+      webryzaRevenue,
+      status: 'Unpaid',
+      calculatedAt: serverTimestamp()
+    },
+    updatedAt: serverTimestamp()
+  };
+
+  if (transactionRef !== undefined) {
+    updatePayload.transactionRef = transactionRef;
+  }
+  if (notes !== undefined) {
+    updatePayload.verificationNotes = notes;
+  }
+
+  await updateDoc(cardRef, updatePayload);
+
+  if (data.partnerId) {
+    await syncPartnerMetrics(data.partnerId);
+  }
+
+  return {
+    success: true,
+    cardId,
+    verifiedAmount,
+    partnerCommission,
+    webryzaRevenue
+  };
+}
+
+/**
+ * Rejects customer payment with a mandatory rejection reason and audit metadata.
+ */
+export async function rejectWeddingPayment(cardId, { adminUid, rejectionReason } = {}) {
+  if (!cardId) throw new Error('Wedding card ID is required.');
+  if (!rejectionReason || !rejectionReason.trim()) {
+    throw new Error('A rejection reason is required.');
+  }
+
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  const snap = await getDoc(cardRef);
+  if (!snap.exists()) throw new Error('Wedding project record not found.');
+
+  const data = snap.data();
+
+  const updatePayload = {
+    paymentVerificationStatus: 'rejected',
+    paymentStatus: 'rejected',
+    rejectedAt: serverTimestamp(),
+    rejectedBy: adminUid || auth.currentUser?.email || 'admin',
+    rejectionReason: rejectionReason.trim(),
+    commission: {
+      partnerCommission: 0,
+      webryzaRevenue: 0,
+      status: 'Rejected',
+      calculatedAt: serverTimestamp()
+    },
+    updatedAt: serverTimestamp()
+  };
+
+  await updateDoc(cardRef, updatePayload);
+
+  if (data.partnerId) {
+    await syncPartnerMetrics(data.partnerId);
+  }
+
+  return { success: true, cardId };
+}
+
+/**
+ * Updates wedding video production status with rule enforcement
+ * (Cannot start video production before payment verification).
+ */
+export async function updateVideoProductionStatus(cardId, { status, videoUrl, videoPublicId, adminUid } = {}) {
+  if (!cardId) throw new Error('Wedding card ID is required.');
+  const validStatuses = ['pending', 'in_production', 'completed'];
+  if (!validStatuses.includes(status)) {
+    throw new Error(`Invalid video status: ${status}. Must be one of: ${validStatuses.join(', ')}`);
+  }
+
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  const snap = await getDoc(cardRef);
+  if (!snap.exists()) throw new Error('Wedding project record not found.');
+
+  const data = snap.data();
+
+  if (data.videoRequired === false) {
+    throw new Error('This wedding order does not require a video (Customer selected No).');
+  }
+
+  // Business Rule: Video production cannot start before payment verification
+  if (status !== 'pending' && data.paymentVerificationStatus !== 'verified') {
+    throw new Error('Video production cannot start before payment verification.');
+  }
+
+  const updatePayload = {
+    videoProductionStatus: status,
+    videoStatus: status === 'completed' ? 'completed' : (status === 'in_production' ? 'in_production' : 'pending'),
+    updatedAt: serverTimestamp()
+  };
+
+  if (videoUrl !== undefined) {
+    updatePayload.videoUrl = videoUrl;
+  }
+  if (videoPublicId !== undefined) {
+    updatePayload.videoPublicId = videoPublicId;
+  }
+
+  if (status === 'completed') {
+    updatePayload.videoCompletedAt = serverTimestamp();
+    updatePayload.videoCompletedBy = adminUid || auth.currentUser?.email || 'admin';
+  }
+
+  await updateDoc(cardRef, updatePayload);
+  return { success: true, cardId, status };
+}
+
+/**
+ * Fetches all recorded partner settlements
+ */
+export async function fetchAllPartnerSettlements() {
+  try {
+    const q = query(collection(db, SETTLEMENTS_COLLECTION));
+    const snap = await getDocs(q);
+    const settlements = [];
+    snap.forEach(d => settlements.push({ id: d.id, ...d.data() }));
+    settlements.sort((a, b) => {
+      const timeA = a.settledAt?.toMillis ? a.settledAt.toMillis() : (new Date(a.settledAt || 0)).getTime();
+      const timeB = b.settledAt?.toMillis ? b.settledAt.toMillis() : (new Date(b.settledAt || 0)).getTime();
+      return timeB - timeA;
+    });
+    return settlements;
+  } catch (err) {
+    console.error('Error fetching partner settlements:', err);
+    return [];
+  }
+}
+
+/**
+ * Real-time listener: Subscribes to all partner settlements
+ */
+export function subscribeToPartnerSettlements(callback, onError) {
+  const q = query(collection(db, SETTLEMENTS_COLLECTION));
+  return onSnapshot(q, (snapshot) => {
+    const settlements = [];
+    snapshot.forEach(docSnap => {
+      settlements.push({ id: docSnap.id, ...docSnap.data() });
+    });
+    settlements.sort((a, b) => {
+      const timeA = a.settledAt?.toMillis ? a.settledAt.toMillis() : (new Date(a.settledAt || 0)).getTime();
+      const timeB = b.settledAt?.toMillis ? b.settledAt.toMillis() : (new Date(b.settledAt || 0)).getTime();
+      return timeB - timeA;
+    });
+    callback(settlements);
+  }, (err) => {
+    console.error('Error subscribing to partner settlements:', err);
+    if (onError) onError(err);
+  });
+}
+
+/**
+ * Records a manual partner settlement payout while strictly preventing overpayments
+ */
+export async function recordPartnerSettlement({ partnerId, partnerName, amount, paymentMethod, paymentReference, notes, adminUid }) {
+  if (!partnerId) throw new Error('Partner ID is required.');
+  const payoutAmount = Number(amount);
+  if (!payoutAmount || payoutAmount <= 0) {
+    throw new Error('Payout amount must be greater than ₹0.');
+  }
+
+  // 1. Fetch all verified wedding cards for this partner to calculate total earned commission
+  const cardsQuery = query(collection(db, CARDS_COLLECTION), where('partnerId', '==', partnerId));
+  const cardsSnap = await getDocs(cardsQuery);
+
+  let totalEarnedCommission = 0;
+  let totalVerifiedOrders = 0;
+
+  cardsSnap.forEach(d => {
+    const card = d.data();
+    if (card.paymentVerificationStatus === 'verified') {
+      totalVerifiedOrders += 1;
+      const comm = card.commission?.partnerCommission ?? FIXED_PARTNER_COMMISSION;
+      totalEarnedCommission += Number(comm) || 0;
+    }
+  });
+
+  // 2. Fetch all existing settlements for this partner
+  const settlementsQuery = query(collection(db, SETTLEMENTS_COLLECTION), where('partnerId', '==', partnerId));
+  const settlementsSnap = await getDocs(settlementsQuery);
+
+  let totalAlreadyPaid = 0;
+  settlementsSnap.forEach(d => {
+    totalAlreadyPaid += Number(d.data().amount) || 0;
+  });
+
+  const remainingPayable = Math.max(0, totalEarnedCommission - totalAlreadyPaid);
+
+  if (payoutAmount > remainingPayable) {
+    throw new Error(`Cannot payout ₹${payoutAmount.toLocaleString('en-IN')}. Maximum remaining payable commission is ₹${remainingPayable.toLocaleString('en-IN')}.`);
+  }
+
+  // 3. Record payout settlement in partner_settlements
+  const settlementDoc = {
+    partnerId,
+    partnerName: partnerName || '',
+    amount: payoutAmount,
+    paymentMethod: paymentMethod || 'UPI',
+    paymentReference: paymentReference?.trim() || '',
+    notes: notes?.trim() || '',
+    settledAt: serverTimestamp(),
+    settledBy: adminUid || auth.currentUser?.email || 'admin'
+  };
+
+  const docRef = await addDoc(collection(db, SETTLEMENTS_COLLECTION), settlementDoc);
+
+  // 4. Update partner record metrics
+  const partnerRef = doc(db, PARTNERS_COLLECTION, partnerId);
+  await updateDoc(partnerRef, {
+    totalPaidToPartner: totalAlreadyPaid + payoutAmount,
+    outstandingCommission: remainingPayable - payoutAmount,
+    totalVerifiedOrders,
+    totalEarnedCommission,
+    lastPayoutAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+
+  return { id: docRef.id, ...settlementDoc };
+}
+
 

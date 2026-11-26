@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, HeartHandshake, Users } from 'lucide-react';
+import { LayoutDashboard, HeartHandshake, Users, HandCoins, CreditCard } from 'lucide-react';
 
 export default function WeddingSubNav({ projectCount = 0, partnerCount = 0 }) {
   return (
@@ -30,6 +30,22 @@ export default function WeddingSubNav({ projectCount = 0, partnerCount = 0 }) {
         <Users size={18} />
         <span>Partners</span>
         {partnerCount > 0 && <span className="nav-counter-pill">{partnerCount}</span>}
+      </NavLink>
+
+      <NavLink
+        to="/webryza-admin/wedding-cards/settlements"
+        className={({ isActive }) => `wedding-subnav-item ${isActive ? 'active' : ''}`}
+      >
+        <HandCoins size={18} />
+        <span>Settlements</span>
+      </NavLink>
+
+      <NavLink
+        to="/webryza-admin/wedding-cards/payment-settings"
+        className={({ isActive }) => `wedding-subnav-item ${isActive ? 'active' : ''}`}
+      >
+        <CreditCard size={18} />
+        <span>Payment Settings</span>
       </NavLink>
     </nav>
   );
