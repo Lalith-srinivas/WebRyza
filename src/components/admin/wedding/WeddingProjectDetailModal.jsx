@@ -21,7 +21,8 @@ import {
   CheckCircle2,
   AlertCircle,
   CreditCard,
-  Loader2
+  Loader2,
+  Film
 } from 'lucide-react';
 import { 
   calculateCommission, 
@@ -1224,6 +1225,79 @@ export default function WeddingProjectDetailModal({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+        </div>
+
+        {/* WEDDING VIDEO DETAILS */}
+        <div className="modal-section">
+          <div className="modal-section-title">
+            <Film size={18} /> Wedding Video Details
+          </div>
+
+          {(project.videoRequired === undefined || project.videoRequired === null) && !project.videoStyle ? (
+            <div 
+              style={{ 
+                background: 'rgba(255, 255, 255, 0.02)', 
+                border: '1px dashed var(--border-color)', 
+                borderRadius: '12px', 
+                padding: '1.25rem', 
+                textAlign: 'center', 
+                color: 'var(--text-secondary)' 
+              }}
+            >
+              <p style={{ margin: 0, fontSize: '0.9rem' }}>
+                Video selection not available for this record.
+              </p>
+            </div>
+          ) : project.videoRequired === false ? (
+            <div 
+              style={{ 
+                background: 'rgba(255, 255, 255, 0.02)', 
+                border: '1px solid var(--border-color)', 
+                borderRadius: '12px', 
+                padding: '1.25rem' 
+              }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', alignItems: 'center' }}>
+                <div className="info-item">
+                  <div className="info-label">Video Required</div>
+                  <div className="info-value" style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    No
+                  </div>
+                </div>
+                <div className="info-item">
+                  <div className="info-label">Selected Video Style</div>
+                  <div className="info-value" style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.9rem' }}>
+                    No wedding video selected.
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div 
+              style={{ 
+                background: 'rgba(57, 255, 20, 0.04)', 
+                border: '1px solid rgba(57, 255, 20, 0.25)', 
+                borderRadius: '12px', 
+                padding: '1.25rem' 
+              }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.25rem', alignItems: 'center' }}>
+                <div className="info-item">
+                  <div className="info-label">Video Required</div>
+                  <div className="info-value" style={{ fontWeight: 700, color: '#4caf50', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <CheckCircle2 size={16} /> Yes
+                  </div>
+                </div>
+                <div className="info-item">
+                  <div className="info-label">Selected Video Style</div>
+                  <div className="info-value" style={{ fontWeight: 700, color: 'var(--accent-neon)', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <span role="img" aria-label="video style">🎬</span>
+                    <span>{project.videoStyle || 'Not Specified'}</span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

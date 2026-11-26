@@ -575,6 +575,8 @@ export async function createWeddingCard(cardData) {
     paymentStatus: 'pending',
     websiteUrl: cardData.websiteUrl?.trim() || '',
     selectedTemplate: cardData.selectedTemplate?.trim() || cardData.template?.trim() || '',
+    videoRequired: cardData.videoRequired !== undefined ? Boolean(cardData.videoRequired) : (cardData.videoStyle ? true : null),
+    videoStyle: cardData.videoStyle || null,
     videoUrl: cardData.videoUrl?.trim() || '',
     videoPublicId: cardData.videoPublicId?.trim() || '',
     videoStatus: cardData.videoStatus || (cardData.videoUrl ? 'uploaded' : 'pending'),

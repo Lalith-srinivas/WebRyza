@@ -8,7 +8,8 @@ import {
   CreditCard, 
   Calendar, 
   ArrowUpDown,
-  ExternalLink
+  ExternalLink,
+  Film
 } from 'lucide-react';
 import { 
   createWeddingCard, 
@@ -337,7 +338,8 @@ export default function WeddingProjects() {
                 <th>Pending</th>
                 <th>Status</th>
                 <th>Payment</th>
-                <th>Video</th>
+                <th>Video Selection</th>
+                <th>Video File</th>
                 <th>Website</th>
                 <th>Registered On</th>
                 <th>Actions</th>
@@ -425,7 +427,36 @@ export default function WeddingProjects() {
                       </span>
                     </td>
 
-                    {/* Video Status */}
+                    {/* Video Selection */}
+                    <td>
+                      {proj.videoRequired === true || (proj.videoRequired !== false && proj.videoStyle) ? (
+                        <span 
+                          style={{ 
+                            display: 'inline-flex', 
+                            alignItems: 'center', 
+                            gap: '0.35rem', 
+                            color: 'var(--accent-neon)', 
+                            fontWeight: 600,
+                            fontSize: '0.8rem',
+                            whiteSpace: 'nowrap'
+                          }}
+                          title={`Customer Selected Video Style: ${proj.videoStyle || 'Yes'}`}
+                        >
+                          <span role="img" aria-label="video">🎬</span>
+                          <span>{proj.videoStyle || 'Video Requested'}</span>
+                        </span>
+                      ) : proj.videoRequired === false ? (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                          No Video
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', fontStyle: 'italic' }}>
+                          Not Specified
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Video File / Upload Status */}
                     <td>
                       {proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending') ? (
                         <span className="status-badge completed" style={{ fontSize: '0.72rem', padding: '0.15rem 0.45rem' }}>
