@@ -1297,19 +1297,19 @@ export default function WeddingProjectDetailModal({
                   <div className="info-value">
                     <span 
                       style={{ 
-                        background: 'rgba(255, 255, 255, 0.06)', 
-                        color: 'var(--text-secondary)', 
-                        border: '1px solid rgba(255, 255, 255, 0.12)', 
+                        background: 'rgba(255, 77, 79, 0.12)', 
+                        color: '#ff4d4f', 
+                        border: '1px solid rgba(255, 77, 79, 0.3)', 
                         borderRadius: '6px', 
                         fontSize: '0.75rem', 
                         padding: '0.2rem 0.55rem', 
-                        fontWeight: 600,
+                        fontWeight: 700,
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '0.25rem'
                       }}
                     >
-                      ✕ No Need
+                      (✕) No Need
                     </span>
                   </div>
                 </div>
@@ -1485,8 +1485,8 @@ export default function WeddingProjectDetailModal({
               </h4>
               <div>
                 {project.videoRequired === false ? (
-                  <span style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '8px', background: 'rgba(255, 255, 255, 0.06)', color: 'var(--text-secondary)', border: '1px solid rgba(255, 255, 255, 0.12)', fontWeight: 600 }}>
-                    ✕ No Need
+                  <span style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '8px', background: 'rgba(255, 77, 79, 0.12)', color: '#ff4d4f', border: '1px solid rgba(255, 77, 79, 0.3)', fontWeight: 700 }}>
+                    (✕) No Need
                   </span>
                 ) : hasUploadedVideo ? (
                   <span className="status-badge completed" style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>

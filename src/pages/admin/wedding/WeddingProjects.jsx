@@ -339,7 +339,7 @@ export default function WeddingProjects() {
                 <th>Status</th>
                 <th>Payment</th>
                 <th>Video Selection</th>
-                <th>Video Status</th>
+                <th>Video File</th>
                 <th>Website</th>
                 <th>Registered On</th>
                 <th>Actions</th>
@@ -456,24 +456,25 @@ export default function WeddingProjects() {
                       )}
                     </td>
 
-                    {/* Video Status (Production / Fulfillment) */}
+                    {/* Video File Status */}
                     <td>
                       {proj.videoRequired === false ? (
                         <span 
                           style={{ 
-                            background: 'rgba(255, 255, 255, 0.05)', 
-                            color: 'var(--text-secondary)', 
-                            border: '1px solid rgba(255, 255, 255, 0.1)', 
+                            color: '#ff4d4f', 
+                            fontWeight: 700, 
+                            fontSize: '0.85rem',
+                            background: 'rgba(255, 77, 79, 0.12)', 
+                            border: '1px solid rgba(255, 77, 79, 0.3)', 
                             borderRadius: '6px', 
-                            fontSize: '0.72rem', 
-                            padding: '0.15rem 0.45rem', 
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            whiteSpace: 'nowrap'
+                            padding: '0.15rem 0.55rem', 
+                            display: 'inline-flex', 
+                            alignItems: 'center', 
+                            whiteSpace: 'nowrap' 
                           }}
+                          title="No video required"
                         >
-                          ✕ No Need
+                          (✕)
                         </span>
                       ) : proj.videoRequired === true || (proj.videoRequired !== false && proj.videoStyle) ? (
                         proj.videoStatus === 'uploaded' || (proj.videoUrl && proj.videoStatus !== 'pending') ? (
