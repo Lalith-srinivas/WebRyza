@@ -519,13 +519,18 @@ async function syncShopNameToCards(partnerId, newShopName) {
 
 /**
  * Fetches all wedding cards with optional filtering
+ * Excludes soft-deleted cards by default unless includeDeleted is true.
  */
-export async function fetchAllWeddingCards() {
+export async function fetchAllWeddingCards({ includeDeleted = false } = {}) {
   const q = query(collection(db, CARDS_COLLECTION));
   const snapshot = await getDocs(q);
   const cards = [];
   snapshot.forEach(docSnap => {
-    cards.push({ id: docSnap.id, ...docSnap.data() });
+    const data = docSnap.data();
+    if (!includeDeleted && (data.isDeleted === true || data.deleted === true)) {
+      return;
+    }
+    cards.push({ id: docSnap.id, ...data });
   });
 
   // Sort by creation date descending
@@ -659,9 +664,68 @@ export async function updateWeddingCard(cardId, updateData) {
 }
 
 /**
- * Permanently deletes a wedding card and cleans up associated payments
+ * Moves a wedding card to Trash (Soft Delete).
+ * Preserves all wedding data, couple information, payment ledger, website URL,
+ * UPI snapshots and Cloudinary references for full restoration.
  */
-export async function deleteWeddingCard(cardId) {
+export async function moveWeddingCardToTrash(cardId, adminUid = 'admin') {
+  if (!cardId) throw new Error('Wedding card ID is required.');
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  const snap = await getDoc(cardRef);
+  if (!snap.exists()) throw new Error('Wedding project record not found.');
+
+  const cardData = snap.data();
+  const partnerId = cardData.partnerId;
+
+  await updateDoc(cardRef, {
+    isDeleted: true,
+    deleted: true,
+    deletedAt: serverTimestamp(),
+    deletedBy: adminUid,
+    updatedAt: serverTimestamp()
+  });
+
+  if (partnerId) {
+    await syncPartnerMetrics(partnerId);
+  }
+
+  return { success: true, cardId };
+}
+
+/**
+ * Restores a soft-deleted wedding card from Trash.
+ * Makes the original document active again with all URLs, public card IDs,
+ * payment verifications, and Cloudinary assets intact.
+ */
+export async function restoreWeddingCard(cardId, adminUid = 'admin') {
+  if (!cardId) throw new Error('Wedding card ID is required.');
+  const cardRef = doc(db, CARDS_COLLECTION, cardId);
+  const snap = await getDoc(cardRef);
+  if (!snap.exists()) throw new Error('Wedding project record not found.');
+
+  const cardData = snap.data();
+  const partnerId = cardData.partnerId;
+
+  await updateDoc(cardRef, {
+    isDeleted: false,
+    deleted: false,
+    restoredAt: serverTimestamp(),
+    restoredBy: adminUid,
+    updatedAt: serverTimestamp()
+  });
+
+  if (partnerId) {
+    await syncPartnerMetrics(partnerId);
+  }
+
+  return { success: true, cardId };
+}
+
+/**
+ * Permanently deletes a wedding card from Firestore and cleans up associated payments.
+ * Does not remove shared Cloudinary assets.
+ */
+export async function permanentlyDeleteWeddingCard(cardId) {
   const cardRef = doc(db, CARDS_COLLECTION, cardId);
   const currentSnap = await getDoc(cardRef);
   if (!currentSnap.exists()) return;
@@ -680,7 +744,12 @@ export async function deleteWeddingCard(cardId) {
   if (partnerId) {
     await syncPartnerMetrics(partnerId);
   }
+
+  return { success: true, cardId };
 }
+
+// Backwards-compatible alias
+export const deleteWeddingCard = permanentlyDeleteWeddingCard;
 
 /**
  * Fetches all payments recorded for a specific wedding card
@@ -833,14 +902,19 @@ export function subscribeToPartners(callback, onError) {
 }
 
 /**
- * Real-time listener: Subscribes to all wedding cards in wedding_cards
+ * Real-time listener: Subscribes to active wedding cards in wedding_cards.
+ * Excludes soft-deleted cards by default unless includeDeleted is true.
  */
-export function subscribeToWeddingCards(callback, onError) {
+export function subscribeToWeddingCards(callback, onError, { includeDeleted = false } = {}) {
   const q = query(collection(db, CARDS_COLLECTION));
   return onSnapshot(q, (snapshot) => {
     const cards = [];
     snapshot.forEach(docSnap => {
-      cards.push({ id: docSnap.id, ...docSnap.data() });
+      const data = docSnap.data();
+      if (!includeDeleted && (data.isDeleted === true || data.deleted === true)) {
+        return;
+      }
+      cards.push({ id: docSnap.id, ...data });
     });
     cards.sort((a, b) => {
       const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (new Date(a.createdAt || 0)).getTime();
@@ -850,6 +924,54 @@ export function subscribeToWeddingCards(callback, onError) {
     callback(cards);
   }, (err) => {
     console.error("Error subscribing to wedding cards:", err);
+    if (onError) onError(err);
+  });
+}
+
+/**
+ * Fetches all soft-deleted wedding cards from wedding_cards
+ */
+export async function fetchTrashWeddingCards() {
+  const q = query(collection(db, CARDS_COLLECTION));
+  const snapshot = await getDocs(q);
+  const trashCards = [];
+  snapshot.forEach(docSnap => {
+    const data = docSnap.data();
+    if (data.isDeleted === true || data.deleted === true) {
+      trashCards.push({ id: docSnap.id, ...data });
+    }
+  });
+
+  trashCards.sort((a, b) => {
+    const timeA = a.deletedAt?.toMillis ? a.deletedAt.toMillis() : (new Date(a.deletedAt || 0)).getTime();
+    const timeB = b.deletedAt?.toMillis ? b.deletedAt.toMillis() : (new Date(b.deletedAt || 0)).getTime();
+    return timeB - timeA;
+  });
+
+  return trashCards;
+}
+
+/**
+ * Real-time listener: Subscribes to soft-deleted wedding cards in wedding_cards
+ */
+export function subscribeToTrashWeddingCards(callback, onError) {
+  const q = query(collection(db, CARDS_COLLECTION));
+  return onSnapshot(q, (snapshot) => {
+    const trashCards = [];
+    snapshot.forEach(docSnap => {
+      const data = docSnap.data();
+      if (data.isDeleted === true || data.deleted === true) {
+        trashCards.push({ id: docSnap.id, ...data });
+      }
+    });
+    trashCards.sort((a, b) => {
+      const timeA = a.deletedAt?.toMillis ? a.deletedAt.toMillis() : (new Date(a.deletedAt || 0)).getTime();
+      const timeB = b.deletedAt?.toMillis ? b.deletedAt.toMillis() : (new Date(b.deletedAt || 0)).getTime();
+      return timeB - timeA;
+    });
+    callback(trashCards);
+  }, (err) => {
+    console.error("Error subscribing to trash wedding cards:", err);
     if (onError) onError(err);
   });
 }

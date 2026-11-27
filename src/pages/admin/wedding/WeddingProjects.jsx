@@ -14,10 +14,11 @@ import {
 import { 
   createWeddingCard, 
   recordWeddingPayment, 
-  deleteWeddingCard,
+  moveWeddingCardToTrash,
   subscribeToWeddingCards,
   subscribeToPartners
 } from '../../../services/weddingService';
+import { useAuth } from '../../../context/AuthContext';
 import { 
   formatCurrency, 
   formatWeddingDate,
@@ -30,6 +31,7 @@ import RecordPaymentModal from '../../../components/admin/wedding/RecordPaymentM
 import Toast from '../../../components/admin/wedding/Toast';
 
 export default function WeddingProjects() {
+  const { currentUser } = useAuth();
   const [projects, setProjects] = useState([]);
   const [partners, setPartners] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +54,7 @@ export default function WeddingProjects() {
   const [selectedProject, setSelectedProject] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [paymentProject, setPaymentProject] = useState(null);
-  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [deleteConfirmProject, setDeleteConfirmProject] = useState(null);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -99,19 +101,25 @@ export default function WeddingProjects() {
   };
 
   const executeDeleteProject = async () => {
-    if (!deleteConfirmId) return;
+    if (!deleteConfirmProject) return;
     try {
-      await deleteWeddingCard(deleteConfirmId);
-      setDeleteConfirmId(null);
+      await moveWeddingCardToTrash(
+        deleteConfirmProject.id, 
+        currentUser?.email || currentUser?.uid || 'admin'
+      );
+      setDeleteConfirmProject(null);
+      if (selectedProject?.id === deleteConfirmProject.id) {
+        setSelectedProject(null);
+      }
       setToast({
         type: 'success',
-        message: 'Wedding project permanently deleted.'
+        message: 'Wedding project moved to Trash. You can restore it anytime from the Trash page.'
       });
     } catch (err) {
-      console.error('Failed to delete project:', err);
+      console.error('Failed to move project to trash:', err);
       setToast({
         type: 'error',
-        message: 'Failed to delete wedding project.'
+        message: err.message || 'Failed to move wedding project to trash.'
       });
     }
   };
@@ -616,8 +624,8 @@ export default function WeddingProjects() {
                         </button>
                         <button
                           className="icon-btn delete"
-                          title="Delete Project"
-                          onClick={() => setDeleteConfirmId(proj.id)}
+                          title="Move to Trash"
+                          onClick={() => setDeleteConfirmProject(proj)}
                         >
                           <Trash2 size={18} />
                         </button>
@@ -681,7 +689,7 @@ export default function WeddingProjects() {
         onProjectUpdated={() => {}}
         onDelete={(proj) => {
           setSelectedProject(null);
-          setDeleteConfirmId(proj.id);
+          setDeleteConfirmProject(proj);
         }}
       />
 
@@ -701,9 +709,9 @@ export default function WeddingProjects() {
         onSavePayment={handleSavePayment}
       />
 
-      {/* Delete Confirmation Modal */}
+      {/* Move to Trash Confirmation Modal */}
       <AnimatePresence>
-        {deleteConfirmId && (
+        {deleteConfirmProject && (
           <div className="modal-overlay">
             <Motion.div
               className="confirm-modal-content bg-glass"
@@ -711,14 +719,21 @@ export default function WeddingProjects() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
             >
-              <h3>Delete Wedding Project?</h3>
+              <h3 style={{ color: 'var(--accent-neon)' }}>Move to Trash?</h3>
               <p>
-                Are you sure you want to permanently delete this wedding project and its associated payment records? This cannot be undone.
+                Are you sure you want to move the wedding invitation project for{' '}
+                <strong style={{ color: '#fff' }}>
+                  {deleteConfirmProject.brideName} & {deleteConfirmProject.groomName}
+                </strong>{' '}
+                (<span style={{ fontFamily: 'monospace', color: 'var(--accent-neon)' }}>{deleteConfirmProject.cardId || deleteConfirmProject.id}</span>) to Trash?
+              </p>
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.5rem', lineHeight: '1.4' }}>
+                The wedding invitation will be removed from active lists. All wedding details, couple information, payment ledger, and Cloudinary assets remain completely intact and can be restored at any time from the Trash page.
               </p>
               <div className="confirm-modal-actions">
                 <button
                   className="btn btn-secondary"
-                  onClick={() => setDeleteConfirmId(null)}
+                  onClick={() => setDeleteConfirmProject(null)}
                 >
                   Cancel
                 </button>
@@ -726,7 +741,7 @@ export default function WeddingProjects() {
                   className="btn btn-danger"
                   onClick={executeDeleteProject}
                 >
-                  Confirm Delete
+                  Move to Trash
                 </button>
               </div>
             </Motion.div>
