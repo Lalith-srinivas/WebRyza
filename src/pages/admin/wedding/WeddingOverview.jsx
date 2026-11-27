@@ -136,6 +136,7 @@ export default function WeddingOverview() {
     const pd = getPaymentDetails(p);
     return sum + (Number(p.amountReceivedByWebryza || pd.amount || p.paymentAmount || p.amountCharged) || 0);
   }, 0);
+  const totalReceived = totalRevenue;
 
   // Partner commission & WebRyza revenue calculated under fixed ₹500 partner model for verified orders
   let totalPartnerCommission = 0;
