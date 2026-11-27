@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion as Motion, AnimatePresence } from 'framer-motion';
+import { Link } from 'react-router-dom';
 import { 
   HeartHandshake, 
   FolderKanban, 
@@ -13,7 +14,9 @@ import {
   Film,
   HandCoins,
   XCircle,
-  Video
+  Video,
+  ArrowRight,
+  Sparkles
 } from 'lucide-react';
 import { 
   recordWeddingPayment,
@@ -172,6 +175,16 @@ export default function WeddingOverview() {
   // Partners & Settlement Payouts
   const totalPartnersCount = partners.length;
   const totalPartnerPayouts = settlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  const partnerOutstandingBalance = Math.max(0, totalPartnerCommission - totalPartnerPayouts);
+
+  // Additional Project Breakdown Counts
+  const confirmedOrdersCount = projects.filter((p) => p.status === 'confirmed').length;
+  const buildingOrdersCount = projects.filter((p) => p.status === 'building' || p.status === 'in_progress').length;
+  const liveDeliveredCount = projects.filter((p) => p.status === 'completed' || !!p.websiteUrl).length;
+
+  // Video Breakdown Counts
+  const videosRequestedCount = projects.filter((p) => p.videoRequired === true).length;
+  const noVideoNeededCount = projects.filter((p) => p.videoRequired === false).length;
 
   // Payment status breakdown
   const paidCount = projects.filter((p) => p.paymentStatus === 'paid').length;
@@ -216,151 +229,327 @@ export default function WeddingOverview() {
         </div>
       ) : (
         <Motion.div variants={containerVariants} initial="hidden" animate="visible">
-          {/* Part 1: Core Dashboard Overview Statistics Grid */}
-          <div className="wedding-stats-grid">
-            {/* 1. Total Wedding Orders */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
-                <HeartHandshake size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Total Wedding Orders</h4>
-                <div className="stat-value">{totalWeddingOrders}</div>
-                <div className="stat-subtext">All customer orders</div>
-              </div>
-            </Motion.div>
+          {/* Categorized Dashboard Statistics Sections */}
+          <div className="wedding-dashboard-sections">
 
-            {/* 2. Total Revenue (Verified payments only) */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(156, 39, 176, 0.1)', color: '#ba68c8' }}>
-                <IndianRupee size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Total Revenue</h4>
-                <div className="stat-value">{formatCurrency(totalRevenue)}</div>
-                <div className="stat-subtext">Verified customer payments</div>
-              </div>
-            </Motion.div>
-
-            {/* 3. Total Partner Commission */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(0, 200, 255, 0.1)', color: '#00c8ff' }}>
-                <HandCoins size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Total Partner Commission</h4>
-                <div className="stat-value" style={{ color: '#00c8ff' }}>{formatCurrency(totalPartnerCommission)}</div>
-                <div className="stat-subtext">Fixed ₹500 per partner order</div>
-              </div>
-            </Motion.div>
-
-            {/* 4. Total WebRyza Revenue */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.12)', color: 'var(--accent-neon)' }}>
-                <TrendingUp size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Total WebRyza Revenue</h4>
-                <div className="stat-value" style={{ color: 'var(--accent-neon)' }}>
-                  {formatCurrency(totalWebRyzaRevenue)}
+            {/* SECTION 1: PROJECTS & WEDDING ORDERS */}
+            <div className="dashboard-category-section">
+              <div className="dashboard-category-header">
+                <div className="category-header-left">
+                  <div className="category-icon-bubble" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
+                    <FolderKanban size={20} />
+                  </div>
+                  <div>
+                    <h3 className="category-title">Projects & Wedding Orders</h3>
+                    <span className="category-subtitle">Customer order intake & website development pipeline</span>
+                  </div>
+                  <span className="category-badge neon">{totalWeddingOrders} Orders</span>
                 </div>
-                <div className="stat-subtext">Net verified revenue</div>
+                <Link to="/webryza-admin/wedding-cards/projects" className="category-section-link">
+                  View All Orders <ArrowRight size={15} />
+                </Link>
               </div>
-            </Motion.div>
 
-            {/* 5. Payments Verification Pending */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 179, 0, 0.12)', color: '#ffb300' }}>
-                <Clock size={28} />
+              <div className="wedding-stats-grid">
+                {/* Total Orders */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
+                    <HeartHandshake size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Total Wedding Orders</h4>
+                    <div className="stat-value">{totalWeddingOrders}</div>
+                    <div className="stat-subtext">All customer orders</div>
+                  </div>
+                </Motion.div>
+
+                {/* Confirmed Orders */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(0, 200, 255, 0.1)', color: '#00c8ff' }}>
+                    <CheckCircle2 size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Confirmed Orders</h4>
+                    <div className="stat-value" style={{ color: '#00c8ff' }}>{confirmedOrdersCount}</div>
+                    <div className="stat-subtext">Confirmed project orders</div>
+                  </div>
+                </Motion.div>
+
+                {/* In Production */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(255, 179, 0, 0.12)', color: '#ffb300' }}>
+                    <Clock size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>In Production</h4>
+                    <div className="stat-value" style={{ color: buildingOrdersCount > 0 ? '#ffb300' : 'inherit' }}>
+                      {buildingOrdersCount}
+                    </div>
+                    <div className="stat-subtext">Design & customization</div>
+                  </div>
+                </Motion.div>
+
+                {/* Live Delivered Websites */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(76, 175, 80, 0.12)', color: '#4caf50' }}>
+                    <TrendingUp size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Live Delivered Websites</h4>
+                    <div className="stat-value" style={{ color: '#4caf50' }}>{liveDeliveredCount}</div>
+                    <div className="stat-subtext">Published & delivered</div>
+                  </div>
+                </Motion.div>
               </div>
-              <div className="wedding-stat-info">
-                <h4>Payments Verification Pending</h4>
-                <div className="stat-value" style={{ color: paymentsVerificationPendingCount > 0 ? '#ffb300' : 'inherit' }}>
-                  {paymentsVerificationPendingCount}
+            </div>
+
+            {/* SECTION 2: PAYMENTS & REVENUE */}
+            <div className="dashboard-category-section">
+              <div className="dashboard-category-header">
+                <div className="category-header-left">
+                  <div className="category-icon-bubble" style={{ background: 'rgba(186, 104, 200, 0.15)', color: '#ba68c8' }}>
+                    <IndianRupee size={20} />
+                  </div>
+                  <div>
+                    <h3 className="category-title">Payments & Revenue Verification</h3>
+                    <span className="category-subtitle">Customer transactions, UPI UTR verification & revenue share</span>
+                  </div>
+                  {paymentsVerificationPendingCount > 0 ? (
+                    <span className="category-badge warning">{paymentsVerificationPendingCount} Pending Review</span>
+                  ) : (
+                    <span className="category-badge success">All Verified</span>
+                  )}
                 </div>
-                <div className="stat-subtext">Requires admin review</div>
+                <Link to="/webryza-admin/wedding-cards/payment-settings" className="category-section-link">
+                  Payment Settings <ArrowRight size={15} />
+                </Link>
               </div>
-            </Motion.div>
 
-            {/* 6. Payments Verified */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(76, 175, 80, 0.12)', color: '#4caf50' }}>
-                <CheckCircle2 size={28} />
+              <div className="wedding-stats-grid">
+                {/* Total Revenue */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(156, 39, 176, 0.1)', color: '#ba68c8' }}>
+                    <IndianRupee size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Total Revenue</h4>
+                    <div className="stat-value">{formatCurrency(totalRevenue)}</div>
+                    <div className="stat-subtext">Verified customer payments</div>
+                  </div>
+                </Motion.div>
+
+                {/* Total WebRyza Revenue */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.12)', color: 'var(--accent-neon)' }}>
+                    <TrendingUp size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Total WebRyza Revenue</h4>
+                    <div className="stat-value" style={{ color: 'var(--accent-neon)' }}>
+                      {formatCurrency(totalWebRyzaRevenue)}
+                    </div>
+                    <div className="stat-subtext">Net verified revenue</div>
+                  </div>
+                </Motion.div>
+
+                {/* Payments Verification Pending */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(255, 179, 0, 0.12)', color: '#ffb300' }}>
+                    <Clock size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Payments Verification Pending</h4>
+                    <div className="stat-value" style={{ color: paymentsVerificationPendingCount > 0 ? '#ffb300' : 'inherit' }}>
+                      {paymentsVerificationPendingCount}
+                    </div>
+                    <div className="stat-subtext">Requires admin review</div>
+                  </div>
+                </Motion.div>
+
+                {/* Payments Verified */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(76, 175, 80, 0.12)', color: '#4caf50' }}>
+                    <CheckCircle2 size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Payments Verified</h4>
+                    <div className="stat-value" style={{ color: '#4caf50' }}>
+                      {paymentsVerifiedCount}
+                    </div>
+                    <div className="stat-subtext">Confirmed bank receipts</div>
+                  </div>
+                </Motion.div>
+
+                {/* Payments Rejected */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(255, 77, 79, 0.12)', color: '#ff4d4f' }}>
+                    <XCircle size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Payments Rejected</h4>
+                    <div className="stat-value" style={{ color: paymentsRejectedCount > 0 ? '#ff4d4f' : 'inherit' }}>
+                      {paymentsRejectedCount}
+                    </div>
+                    <div className="stat-subtext">Declined submissions</div>
+                  </div>
+                </Motion.div>
               </div>
-              <div className="wedding-stat-info">
-                <h4>Payments Verified</h4>
-                <div className="stat-value" style={{ color: '#4caf50' }}>
-                  {paymentsVerifiedCount}
+            </div>
+
+            {/* SECTION 3: WEDDING VIDEOS */}
+            <div className="dashboard-category-section">
+              <div className="dashboard-category-header">
+                <div className="category-header-left">
+                  <div className="category-icon-bubble" style={{ background: 'rgba(255, 193, 7, 0.15)', color: '#ffc107' }}>
+                    <Film size={20} />
+                  </div>
+                  <div>
+                    <h3 className="category-title">Wedding Video Production</h3>
+                    <span className="category-subtitle">Video requests, animation styles & production queue status</span>
+                  </div>
+                  {weddingVideosPendingCount > 0 ? (
+                    <span className="category-badge warning">{weddingVideosPendingCount} In Production Queue</span>
+                  ) : (
+                    <span className="category-badge success">All Produced</span>
+                  )}
                 </div>
-                <div className="stat-subtext">Confirmed bank receipts</div>
               </div>
-            </Motion.div>
 
-            {/* 7. Payments Rejected */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 77, 79, 0.12)', color: '#ff4d4f' }}>
-                <XCircle size={28} />
+              <div className="wedding-stats-grid">
+                {/* Videos Pending */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(255, 193, 7, 0.1)', color: '#ffc107' }}>
+                    <Film size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Wedding Videos Pending</h4>
+                    <div className="stat-value" style={{ color: weddingVideosPendingCount > 0 ? '#ffc107' : 'inherit' }}>
+                      {weddingVideosPendingCount}
+                    </div>
+                    <div className="stat-subtext">Production queue</div>
+                  </div>
+                </Motion.div>
+
+                {/* Videos Completed */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
+                    <Video size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Wedding Videos Completed</h4>
+                    <div className="stat-value" style={{ color: 'var(--accent-neon)' }}>
+                      {weddingVideosCompletedCount}
+                    </div>
+                    <div className="stat-subtext">Live website videos</div>
+                  </div>
+                </Motion.div>
+
+                {/* Video Requested (Yes) */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(0, 200, 255, 0.1)', color: '#00c8ff' }}>
+                    <Sparkles size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Videos Requested</h4>
+                    <div className="stat-value" style={{ color: '#00c8ff' }}>
+                      {videosRequestedCount}
+                    </div>
+                    <div className="stat-subtext">Couples selected Video (Yes)</div>
+                  </div>
+                </Motion.div>
+
+                {/* No Video Needed (No) */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(255, 255, 255, 0.05)', color: 'var(--text-secondary)' }}>
+                    <XCircle size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>No Video Needed</h4>
+                    <div className="stat-value" style={{ color: 'var(--text-secondary)' }}>
+                      {noVideoNeededCount}
+                    </div>
+                    <div className="stat-subtext">Opted out / No video needed</div>
+                  </div>
+                </Motion.div>
               </div>
-              <div className="wedding-stat-info">
-                <h4>Payments Rejected</h4>
-                <div className="stat-value" style={{ color: paymentsRejectedCount > 0 ? '#ff4d4f' : 'inherit' }}>
-                  {paymentsRejectedCount}
+            </div>
+
+            {/* SECTION 4: PARTNERS & SETTLEMENTS */}
+            <div className="dashboard-category-section">
+              <div className="dashboard-category-header">
+                <div className="category-header-left">
+                  <div className="category-icon-bubble" style={{ background: 'rgba(33, 150, 243, 0.15)', color: '#2196f3' }}>
+                    <Users size={20} />
+                  </div>
+                  <div>
+                    <h3 className="category-title">Partner Network & Settlements</h3>
+                    <span className="category-subtitle">Printer shops, commissions (₹500/order) & manual settlement records</span>
+                  </div>
+                  <span className="category-badge info">{totalPartnersCount} Partners</span>
                 </div>
-                <div className="stat-subtext">Declined submissions</div>
-              </div>
-            </Motion.div>
-
-            {/* 8. Wedding Videos Pending */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(255, 193, 7, 0.1)', color: '#ffc107' }}>
-                <Film size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Wedding Videos Pending</h4>
-                <div className="stat-value" style={{ color: weddingVideosPendingCount > 0 ? '#ffc107' : 'inherit' }}>
-                  {weddingVideosPendingCount}
+                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                  <Link to="/webryza-admin/wedding-cards/partners" className="category-section-link">
+                    Partners <ArrowRight size={15} />
+                  </Link>
+                  <Link to="/webryza-admin/wedding-cards/settlements" className="category-section-link">
+                    Settlements <ArrowRight size={15} />
+                  </Link>
                 </div>
-                <div className="stat-subtext">Production queue</div>
               </div>
-            </Motion.div>
 
-            {/* 9. Wedding Videos Completed */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(57, 255, 20, 0.1)', color: 'var(--accent-neon)' }}>
-                <Video size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Wedding Videos Completed</h4>
-                <div className="stat-value" style={{ color: 'var(--accent-neon)' }}>
-                  {weddingVideosCompletedCount}
-                </div>
-                <div className="stat-subtext">Live website videos</div>
-              </div>
-            </Motion.div>
+              <div className="wedding-stats-grid">
+                {/* Total Partners */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(33, 150, 243, 0.1)', color: '#2196f3' }}>
+                    <Users size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Total Partners</h4>
+                    <div className="stat-value">{totalPartnersCount}</div>
+                    <div className="stat-subtext">Registered printer shops</div>
+                  </div>
+                </Motion.div>
 
-            {/* 10. Total Partners */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(33, 150, 243, 0.1)', color: '#2196f3' }}>
-                <Users size={28} />
-              </div>
-              <div className="wedding-stat-info">
-                <h4>Total Partners</h4>
-                <div className="stat-value">{totalPartnersCount}</div>
-                <div className="stat-subtext">Registered printer shops</div>
-              </div>
-            </Motion.div>
+                {/* Total Partner Commission */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(0, 200, 255, 0.1)', color: '#00c8ff' }}>
+                    <HandCoins size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Total Partner Commission</h4>
+                    <div className="stat-value" style={{ color: '#00c8ff' }}>{formatCurrency(totalPartnerCommission)}</div>
+                    <div className="stat-subtext">Fixed ₹500 per partner order</div>
+                  </div>
+                </Motion.div>
 
-            {/* 11. Total Partner Payouts */}
-            <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
-              <div className="wedding-stat-icon" style={{ background: 'rgba(50, 215, 75, 0.1)', color: '#32d74b' }}>
-                <CreditCard size={28} />
+                {/* Total Partner Payouts */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: 'rgba(50, 215, 75, 0.1)', color: '#32d74b' }}>
+                    <CreditCard size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Total Partner Payouts</h4>
+                    <div className="stat-value" style={{ color: '#32d74b' }}>{formatCurrency(totalPartnerPayouts)}</div>
+                    <div className="stat-subtext">{settlements.length} manual payouts settled</div>
+                  </div>
+                </Motion.div>
+
+                {/* Outstanding Payable */}
+                <Motion.div className="wedding-stat-card bg-glass" variants={itemVariants}>
+                  <div className="wedding-stat-icon" style={{ background: partnerOutstandingBalance > 0 ? 'rgba(255, 179, 0, 0.12)' : 'rgba(50, 215, 75, 0.1)', color: partnerOutstandingBalance > 0 ? '#ffb300' : '#32d74b' }}>
+                    <Clock size={28} />
+                  </div>
+                  <div className="wedding-stat-info">
+                    <h4>Outstanding Payable</h4>
+                    <div className="stat-value" style={{ color: partnerOutstandingBalance > 0 ? '#ffb300' : '#32d74b' }}>
+                      {formatCurrency(partnerOutstandingBalance)}
+                    </div>
+                    <div className="stat-subtext">Unsettled commission balance</div>
+                  </div>
+                </Motion.div>
               </div>
-              <div className="wedding-stat-info">
-                <h4>Total Partner Payouts</h4>
-                <div className="stat-value" style={{ color: '#32d74b' }}>{formatCurrency(totalPartnerPayouts)}</div>
-                <div className="stat-subtext">{settlements.length} manual payouts settled</div>
-              </div>
-            </Motion.div>
+            </div>
+
           </div>
 
           {/* 2-Column: Monthly Revenue Chart + Payment Breakdown */}
