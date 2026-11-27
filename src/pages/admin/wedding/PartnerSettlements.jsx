@@ -23,6 +23,7 @@ import {
 } from '../../../services/weddingService';
 import { useAuth } from '../../../context/AuthContext';
 import { formatCurrency, formatWeddingDate, FIXED_PARTNER_COMMISSION } from '../../../utils/weddingCommission';
+import { getPaymentDetails } from '../../../utils/paymentDetails';
 
 export default function PartnerSettlements() {
   const { currentUser } = useAuth();
@@ -76,7 +77,7 @@ export default function PartnerSettlements() {
   const partnerSettlementMetrics = partners.map(partner => {
     // Verified orders for this partner
     const partnerCards = cards.filter(c => c.partnerId === partner.id);
-    const verifiedCards = partnerCards.filter(c => c.paymentVerificationStatus === 'verified');
+    const verifiedCards = partnerCards.filter(c => getPaymentDetails(c).verificationStatus === 'verified');
     
     // Total earned commission from verified orders
     const totalEarnedCommission = verifiedCards.reduce((acc, card) => {

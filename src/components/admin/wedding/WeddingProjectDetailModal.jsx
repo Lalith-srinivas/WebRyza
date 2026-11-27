@@ -41,6 +41,7 @@ import {
   MINIMUM_CHARGE,
   FIXED_PARTNER_COMMISSION
 } from '../../../utils/weddingCommission';
+import { getPaymentDetails } from '../../../utils/paymentDetails';
 import { 
   fetchPaymentsForCard, 
   updateWeddingCard, 
@@ -132,17 +133,45 @@ export default function WeddingProjectDetailModal({
   const [videoError, setVideoError] = useState('');
   const [isUpdatingVideoStatus, setIsUpdatingVideoStatus] = useState(false);
   const [videoStatusWarning, setVideoStatusWarning] = useState('');
+  const [copiedRef, setCopiedRef] = useState(false);
 
-  const loadProofUrl = async (publicId) => {
-    if (!publicId) return;
+  const handleCopyTransactionRef = (refText) => {
+    if (!refText || refText === 'Not Provided') return;
+    navigator.clipboard.writeText(refText);
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 2000);
+    if (onShowToast) {
+      onShowToast({
+        type: 'info',
+        message: 'Transaction reference copied to clipboard.'
+      });
+    }
+  };
+
+  const loadProofUrl = async (publicId, fallbackDirectUrl = null) => {
+    if (!publicId && !fallbackDirectUrl) return;
     setLoadingProofUrl(true);
     setProofError('');
     try {
-      const signed = await fetchSignedProofUrl(publicId, 'image', 'upload');
-      setProofSignedUrl(signed);
+      if (publicId) {
+        const signed = await fetchSignedProofUrl(publicId, 'image', 'upload');
+        if (signed) {
+          setProofSignedUrl(signed);
+          return;
+        }
+      }
+      if (fallbackDirectUrl) {
+        setProofSignedUrl(fallbackDirectUrl);
+      } else {
+        setProofError('Payment screenshot exists but could not be loaded.');
+      }
     } catch (err) {
-      console.warn('Could not generate signed proof URL:', err);
-      setProofError(err.message || 'Failed to load secure payment screenshot.');
+      console.warn('Could not generate signed proof URL, falling back to direct URL:', err);
+      if (fallbackDirectUrl) {
+        setProofSignedUrl(fallbackDirectUrl);
+      } else {
+        setProofError('Payment screenshot exists but could not be loaded.');
+      }
     } finally {
       setLoadingProofUrl(false);
     }
@@ -183,17 +212,33 @@ export default function WeddingProjectDetailModal({
     setRejectionReason('');
     setProofSignedUrl('');
     setProofError('');
+    setCopiedRef(false);
 
-    // Fetch Cloudinary payment proof if present
-    const proofPublicId = project.paymentProof?.cloudinaryPublicId || 
-                          project.paymentProof?.publicId || 
-                          project.paymentScreenshotPublicId || 
-                          project.screenshotPublicId;
+    // Fetch and resolve payment details
+    const pd = getPaymentDetails(project);
 
-    if (proofPublicId) {
-      loadProofUrl(proofPublicId);
-    } else if (project.paymentProof?.url || project.paymentProof?.secureUrl || project.paymentProofUrl) {
-      setProofSignedUrl(project.paymentProof?.url || project.paymentProof?.secureUrl || project.paymentProofUrl);
+    if (import.meta.env.DEV) {
+      console.log('[WebRyza Order Payment Inspection]:', {
+        orderId: project.id,
+        rawPayment: project.payment,
+        paymentDetails: pd,
+        amount: pd.amount,
+        upiIdUsed: pd.upiIdUsed,
+        upiDisplayNameUsed: pd.upiDisplayNameUsed,
+        transactionReference: pd.transactionReference,
+        hasPaymentProof: pd.hasPaymentProof,
+        cloudinaryPublicId: pd.cloudinaryPublicId,
+        screenshotUrl: pd.screenshotUrl,
+        verificationStatus: pd.verificationStatus
+      });
+    }
+
+    if (pd.cloudinaryPublicId) {
+      loadProofUrl(pd.cloudinaryPublicId, pd.screenshotUrl);
+    } else if (pd.screenshotUrl) {
+      setProofSignedUrl(pd.screenshotUrl);
+    } else if (pd.hasPaymentProof) {
+      setProofError('Payment screenshot exists but could not be loaded.');
     }
 
     loadPayments(project.id);
@@ -255,11 +300,14 @@ export default function WeddingProjectDetailModal({
   const liveCommission = calculateCommission(currentCharged, currentReceived);
   const commInfo = getOrderCommission(project);
   const hasPartner = Boolean(project?.partnerId && project.partnerId !== 'direct');
+  const paymentDetails = getPaymentDetails(project);
+  const isPaymentVerified = paymentDetails.verificationStatus === 'verified' || project?.paymentVerificationStatus === 'verified';
+  const isPaymentRejected = paymentDetails.verificationStatus === 'rejected' || project?.paymentVerificationStatus === 'rejected';
 
   // Verify payment handler (Idempotent, calculates fixed ₹500 commission, audit tracked)
   const handleVerifyPayment = async () => {
     if (!project?.id) return;
-    const amount = Number(project.paymentAmount || project.amountCharged || 1500);
+    const amount = Number(paymentDetails.amount || project.paymentAmount || project.amountCharged || 1500);
     const partnerComm = hasPartner && amount >= FIXED_PARTNER_COMMISSION ? FIXED_PARTNER_COMMISSION : 0;
     const webryzaRev = Math.max(0, amount - partnerComm);
 
@@ -276,7 +324,7 @@ export default function WeddingProjectDetailModal({
       await verifyWeddingPayment(project.id, {
         adminUid: currentUser?.email || currentUser?.uid || 'admin',
         amount,
-        transactionRef: project.transactionRef || project.utrNumber || ''
+        transactionRef: paymentDetails.transactionReference || project.transactionRef || project.utrNumber || ''
       });
 
       if (onShowToast) {
@@ -349,7 +397,7 @@ export default function WeddingProjectDetailModal({
       return;
     }
 
-    if (newStatus !== 'pending' && project.paymentVerificationStatus !== 'verified') {
+    if (newStatus !== 'pending' && !isPaymentVerified) {
       const errorMsg = 'Video production cannot start before payment verification.';
       setVideoStatusWarning(errorMsg);
       if (onShowToast) {
@@ -1239,11 +1287,11 @@ export default function WeddingProjectDetailModal({
               <IndianRupee size={18} /> E. Payment Information & Verification
             </div>
             <div>
-              {project.paymentVerificationStatus === 'verified' ? (
+              {isPaymentVerified ? (
                 <span className="badge badge-confirmed" style={{ fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: 'rgba(57, 255, 20, 0.15)', color: 'var(--accent-neon)', border: '1px solid rgba(57, 255, 20, 0.4)', padding: '0.35rem 0.75rem', borderRadius: '8px' }}>
                   <CheckCircle2 size={14} /> Payment Verified
                 </span>
-              ) : project.paymentVerificationStatus === 'rejected' ? (
+              ) : isPaymentRejected ? (
                 <span className="badge" style={{ fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', border: '1px solid rgba(255, 77, 79, 0.4)', padding: '0.35rem 0.75rem', borderRadius: '8px' }}>
                   <XCircle size={14} /> Payment Rejected
                 </span>
@@ -1266,41 +1314,78 @@ export default function WeddingProjectDetailModal({
                 <div>
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Payment Amount</div>
                   <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
-                    {formatCurrency(project.paymentAmount || project.amountCharged)}
+                    {formatCurrency(paymentDetails.amount || project.paymentAmount || project.amountCharged)}
                   </div>
                 </div>
                 <div>
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>WebRyza UPI ID</div>
-                  <div style={{ fontFamily: 'monospace', color: 'white', fontSize: '0.82rem' }}>
-                    {project.upiId || project.paymentUpiId || 'webryza@upi'}
+                  <div style={{ fontSize: '0.82rem' }}>
+                    {paymentDetails.upiIdUsed ? (
+                      <span style={{ fontFamily: 'monospace', color: 'white' }}>{paymentDetails.upiIdUsed}</span>
+                    ) : (
+                      <span style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>Historical UPI ID Not Available</span>
+                    )}
                   </div>
                 </div>
                 <div>
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>UPI Display Name</div>
-                  <div style={{ fontWeight: 500 }}>
-                    {project.upiDisplayName || 'WebRyza'}
+                  <div style={{ fontSize: '0.85rem' }}>
+                    {paymentDetails.upiDisplayNameUsed ? (
+                      <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{paymentDetails.upiDisplayNameUsed}</span>
+                    ) : (
+                      <span style={{ color: 'var(--text-secondary)', fontStyle: 'italic' }}>Not Available</span>
+                    )}
                   </div>
                 </div>
                 <div>
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Transaction Ref / UTR</div>
-                  <div style={{ fontFamily: 'monospace', color: 'var(--accent-neon)', fontWeight: 600, fontSize: '0.82rem' }}>
-                    {project.transactionRef || project.utrNumber || 'Not Provided'}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.15rem' }}>
+                    {paymentDetails.transactionReference ? (
+                      <>
+                        <span style={{ fontFamily: 'monospace', color: 'var(--accent-neon)', fontWeight: 600, fontSize: '0.85rem', wordBreak: 'break-all' }}>
+                          {paymentDetails.transactionReference}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyTransactionRef(paymentDetails.transactionReference)}
+                          style={{
+                            background: 'rgba(255,255,255,0.06)',
+                            border: '1px solid rgba(255,255,255,0.15)',
+                            borderRadius: '4px',
+                            color: copiedRef ? 'var(--accent-neon)' : 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            padding: '0.2rem 0.35rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            fontSize: '0.72rem',
+                            flexShrink: 0
+                          }}
+                          title="Copy Transaction Reference / UTR"
+                        >
+                          {copiedRef ? <Check size={12} /> : <Copy size={12} />}
+                          {copiedRef ? 'Copied' : 'Copy'}
+                        </button>
+                      </>
+                    ) : (
+                      <span style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.82rem' }}>Not Provided</span>
+                    )}
                   </div>
                 </div>
                 <div style={{ gridColumn: 'span 2' }}>
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Payment Submitted</div>
-                  <div>{formatWeddingDate(project.paymentSubmittedAt || project.createdAt, true)}</div>
+                  <div>{formatWeddingDate(paymentDetails.paymentSubmittedAt || project.paymentSubmittedAt || project.createdAt, true)}</div>
                 </div>
               </div>
 
               {/* Verification Audit Note */}
-              {project.paymentVerificationStatus === 'verified' && (
+              {isPaymentVerified && (
                 <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.06)', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                   Verified by: <strong style={{ color: '#fff' }}>{project.verifiedBy || 'admin'}</strong> on {formatWeddingDate(project.verifiedAt, true)}
                 </div>
               )}
 
-              {project.paymentVerificationStatus === 'rejected' && (
+              {isPaymentRejected && (
                 <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255, 77, 79, 0.2)', fontSize: '0.8rem', color: '#ff4d4f' }}>
                   <strong>Rejection Reason:</strong> {project.rejectionReason || 'Transaction could not be verified.'}
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
@@ -1316,10 +1401,10 @@ export default function WeddingProjectDetailModal({
                 <h5 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--accent-neon)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                   <FileImage size={16} /> Payment Screenshot
                 </h5>
-                {(project.paymentProof?.cloudinaryPublicId || project.paymentScreenshotPublicId || project.screenshotPublicId) && (
+                {paymentDetails.hasPaymentProof && (
                   <button
                     type="button"
-                    onClick={() => loadProofUrl(project.paymentProof?.cloudinaryPublicId || project.paymentScreenshotPublicId || project.screenshotPublicId)}
+                    onClick={() => loadProofUrl(paymentDetails.cloudinaryPublicId, paymentDetails.screenshotUrl)}
                     disabled={loadingProofUrl}
                     style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer' }}
                     title="Refresh signed short-lived URL"
@@ -1345,7 +1430,13 @@ export default function WeddingProjectDetailModal({
                       src={proofSignedUrl} 
                       alt="Payment screenshot proof" 
                       style={{ maxWidth: '100%', maxHeight: '160px', objectFit: 'contain' }}
-                      onError={() => setProofError('Screenshot link expired or failed to load. Click Refresh Link above.')}
+                      onError={() => {
+                        if (paymentDetails.screenshotUrl && proofSignedUrl !== paymentDetails.screenshotUrl) {
+                          setProofSignedUrl(paymentDetails.screenshotUrl);
+                        } else {
+                          setProofError('Payment screenshot exists but could not be loaded.');
+                        }
+                      }}
                     />
                     <div style={{ position: 'absolute', bottom: '6px', right: '6px', background: 'rgba(0,0,0,0.7)', borderRadius: '6px', padding: '0.2rem 0.4rem', color: '#fff', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                       <ZoomIn size={12} /> Click to Enlarge
@@ -1377,10 +1468,20 @@ export default function WeddingProjectDetailModal({
                   <span style={{ fontSize: '0.82rem' }}>{proofError}</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      const pid = project.paymentProof?.cloudinaryPublicId || project.paymentScreenshotPublicId || project.screenshotPublicId;
-                      if (pid) loadProofUrl(pid);
-                    }}
+                    onClick={() => loadProofUrl(paymentDetails.cloudinaryPublicId, paymentDetails.screenshotUrl)}
+                    className="btn btn-secondary btn-sm"
+                    style={{ marginTop: '0.6rem', fontSize: '0.78rem' }}
+                  >
+                    Retry Loading
+                  </button>
+                </div>
+              ) : paymentDetails.hasPaymentProof ? (
+                <div style={{ flex: 1, minHeight: '140px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#ff4d4f', textAlign: 'center', padding: '1rem', background: 'rgba(255, 77, 79, 0.05)', borderRadius: '10px' }}>
+                  <AlertCircle size={22} style={{ marginBottom: '0.4rem' }} />
+                  <span style={{ fontSize: '0.82rem' }}>Payment screenshot exists but could not be loaded.</span>
+                  <button
+                    type="button"
+                    onClick={() => loadProofUrl(paymentDetails.cloudinaryPublicId, paymentDetails.screenshotUrl)}
                     className="btn btn-secondary btn-sm"
                     style={{ marginTop: '0.6rem', fontSize: '0.78rem' }}
                   >
@@ -1405,14 +1506,14 @@ export default function WeddingProjectDetailModal({
                 Admin Payment Verification
               </div>
               <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                {project.paymentVerificationStatus === 'verified'
+                {isPaymentVerified
                   ? 'This transaction has been verified. Partner commission and WebRyza revenue are locked and recorded.'
                   : 'Independently check the WebRyza bank/UPI account statement before confirming.'}
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
-              {project.paymentVerificationStatus !== 'verified' ? (
+              {!isPaymentVerified ? (
                 <>
                   <button
                     type="button"
@@ -1768,7 +1869,7 @@ export default function WeddingProjectDetailModal({
                     <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
                       Update Video Production Status:
                     </span>
-                    {project.paymentVerificationStatus !== 'verified' && (
+                    {!isPaymentVerified && (
                       <div style={{ fontSize: '0.78rem', color: '#ffb300', marginTop: '0.2rem' }}>
                         ⚠️ Payment must be verified before moving video to In Production or Completed.
                       </div>

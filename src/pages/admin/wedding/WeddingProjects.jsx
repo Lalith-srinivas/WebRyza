@@ -23,6 +23,7 @@ import {
   formatWeddingDate,
   getOrderCommission 
 } from '../../../utils/weddingCommission';
+import { getPaymentDetails } from '../../../utils/paymentDetails';
 import WeddingProjectDetailModal from '../../../components/admin/wedding/WeddingProjectDetailModal';
 import WeddingProjectFormModal from '../../../components/admin/wedding/WeddingProjectFormModal';
 import RecordPaymentModal from '../../../components/admin/wedding/RecordPaymentModal';
@@ -146,10 +147,8 @@ export default function WeddingProjects() {
 
     // Filter by Payment Verification Status
     if (paymentVerificationFilter !== 'all') {
-      const vStatus = proj.paymentVerificationStatus || (proj.paymentStatus === 'paid' ? 'verified' : 'pending');
-      if (paymentVerificationFilter === 'pending' && vStatus !== 'pending') return false;
-      if (paymentVerificationFilter === 'verified' && vStatus !== 'verified') return false;
-      if (paymentVerificationFilter === 'rejected' && vStatus !== 'rejected') return false;
+      const vStatus = getPaymentDetails(proj).verificationStatus;
+      if (paymentVerificationFilter !== vStatus) return false;
     }
 
     // Filter by Video Selection & Production Status
@@ -488,19 +487,28 @@ export default function WeddingProjects() {
 
                     {/* Payment / Verification Status */}
                     <td>
-                      {proj.paymentVerificationStatus === 'verified' ? (
-                        <span className="payment-badge paid" style={{ background: 'rgba(57, 255, 20, 0.15)', color: 'var(--accent-neon)', borderColor: 'rgba(57, 255, 20, 0.4)' }}>
-                          Verified
-                        </span>
-                      ) : proj.paymentVerificationStatus === 'rejected' ? (
-                        <span className="payment-badge" style={{ background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.4)' }}>
-                          Rejected
-                        </span>
-                      ) : (
-                        <span className={`payment-badge ${proj.paymentStatus}`}>
-                          {proj.paymentStatus}
-                        </span>
-                      )}
+                      {(() => {
+                        const pd = getPaymentDetails(proj);
+                        if (pd.verificationStatus === 'verified') {
+                          return (
+                            <span className="payment-badge paid" style={{ background: 'rgba(57, 255, 20, 0.15)', color: 'var(--accent-neon)', borderColor: 'rgba(57, 255, 20, 0.4)' }}>
+                              Verified
+                            </span>
+                          );
+                        }
+                        if (pd.verificationStatus === 'rejected') {
+                          return (
+                            <span className="payment-badge" style={{ background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.4)' }}>
+                              Rejected
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className={`payment-badge ${proj.paymentStatus || 'pending'}`}>
+                            {proj.paymentStatus || 'Pending'}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     {/* Video Selection */}

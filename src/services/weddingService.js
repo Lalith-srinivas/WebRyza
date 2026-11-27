@@ -17,7 +17,7 @@ import {
 } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { db, auth } from '../firebase';
-import { calculateCommission, calculateFixedPartnerCommission, FIXED_PARTNER_COMMISSION } from '../utils/weddingCommission';
+import { calculateCommission, calculateFixedPartnerCommission, FIXED_PARTNER_COMMISSION, getPaymentDetails } from '../utils/weddingCommission';
 
 export const PARTNERS_COLLECTION = 'wedding_partners';
 export const CARDS_COLLECTION = 'wedding_cards';
@@ -1008,16 +1008,17 @@ export async function verifyWeddingPayment(cardId, { adminUid, amount, transacti
   if (!snap.exists()) throw new Error('Wedding project record not found.');
 
   const data = snap.data();
+  const paymentDetails = getPaymentDetails(data);
 
   // Idempotency check: prevent duplicate commission calculation
-  if (data.paymentVerificationStatus === 'verified') {
+  if (data.paymentVerificationStatus === 'verified' || data.payment?.status === 'Verified') {
     return {
       alreadyVerified: true,
       card: { id: snap.id, ...data }
     };
   }
 
-  const verifiedAmount = Number(amount ?? data.paymentAmount ?? data.amountCharged) || 0;
+  const verifiedAmount = Number(amount ?? paymentDetails.amount ?? data.paymentAmount ?? data.amountCharged) || 0;
   const hasPartner = Boolean(data.partnerId && data.partnerId !== 'direct');
 
   // Compute fixed ₹500 partner commission model
@@ -1043,8 +1044,19 @@ export async function verifyWeddingPayment(cardId, { adminUid, amount, transacti
     updatedAt: serverTimestamp()
   };
 
-  if (transactionRef !== undefined) {
-    updatePayload.transactionRef = transactionRef;
+  // Synchronize nested payment object if present in customer schema
+  if (data.payment && typeof data.payment === 'object') {
+    updatePayload['payment.status'] = 'Verified';
+    updatePayload['payment.verifiedAt'] = serverTimestamp();
+    updatePayload['payment.verifiedBy'] = adminUid || auth.currentUser?.email || 'admin';
+  }
+
+  const resolvedRef = transactionRef || paymentDetails.transactionReference;
+  if (resolvedRef !== undefined && resolvedRef !== null) {
+    updatePayload.transactionRef = resolvedRef;
+    if (data.payment && typeof data.payment === 'object' && !data.payment.transactionReference) {
+      updatePayload['payment.transactionReference'] = resolvedRef;
+    }
   }
   if (notes !== undefined) {
     updatePayload.verificationNotes = notes;
@@ -1094,6 +1106,13 @@ export async function rejectWeddingPayment(cardId, { adminUid, rejectionReason }
     },
     updatedAt: serverTimestamp()
   };
+
+  if (data.payment && typeof data.payment === 'object') {
+    updatePayload['payment.status'] = 'Rejected';
+    updatePayload['payment.rejectedAt'] = serverTimestamp();
+    updatePayload['payment.rejectedBy'] = adminUid || auth.currentUser?.email || 'admin';
+    updatePayload['payment.rejectionReason'] = rejectionReason.trim();
+  }
 
   await updateDoc(cardRef, updatePayload);
 

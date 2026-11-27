@@ -30,6 +30,7 @@ import {
   formatWeddingDate,
   getOrderCommission 
 } from '../../../utils/weddingCommission';
+import { getPaymentDetails } from '../../../utils/paymentDetails';
 import MonthlyRevenueChart from '../../../components/admin/wedding/MonthlyRevenueChart';
 import WeddingProjectDetailModal from '../../../components/admin/wedding/WeddingProjectDetailModal';
 import RecordPaymentModal from '../../../components/admin/wedding/RecordPaymentModal';
@@ -124,15 +125,16 @@ export default function WeddingOverview() {
   const totalProjects = totalWeddingOrders;
 
   // Verification classification (Do not count pending or rejected payments as verified revenue!)
-  const verifiedOrders = projects.filter((p) => p.paymentVerificationStatus === 'verified');
-  const rejectedOrders = projects.filter((p) => p.paymentVerificationStatus === 'rejected');
+  const verifiedOrders = projects.filter((p) => getPaymentDetails(p).verificationStatus === 'verified');
+  const rejectedOrders = projects.filter((p) => getPaymentDetails(p).verificationStatus === 'rejected');
   const pendingVerificationOrders = projects.filter(
-    (p) => p.paymentVerificationStatus === 'pending' || (!p.paymentVerificationStatus && p.paymentStatus !== 'paid' && p.paymentStatus !== 'rejected')
+    (p) => getPaymentDetails(p).verificationStatus === 'pending'
   );
 
   // Total Verified Revenue: Customer payments from successfully verified orders only
   const totalRevenue = verifiedOrders.reduce((sum, p) => {
-    return sum + (Number(p.amountReceivedByWebryza || p.paymentAmount || p.amountCharged) || 0);
+    const pd = getPaymentDetails(p);
+    return sum + (Number(p.amountReceivedByWebryza || pd.amount || p.paymentAmount || p.amountCharged) || 0);
   }, 0);
 
   // Partner commission & WebRyza revenue calculated under fixed ₹500 partner model for verified orders
@@ -568,9 +570,28 @@ export default function WeddingOverview() {
                           </span>
                         </td>
                         <td>
-                          <span className={`payment-badge ${proj.paymentStatus}`}>
-                            {proj.paymentStatus}
-                          </span>
+                          {(() => {
+                            const pd = getPaymentDetails(proj);
+                            if (pd.verificationStatus === 'verified') {
+                              return (
+                                <span className="payment-badge paid" style={{ background: 'rgba(57, 255, 20, 0.15)', color: 'var(--accent-neon)', borderColor: 'rgba(57, 255, 20, 0.4)' }}>
+                                  Verified
+                                </span>
+                              );
+                            }
+                            if (pd.verificationStatus === 'rejected') {
+                              return (
+                                <span className="payment-badge" style={{ background: 'rgba(255, 77, 79, 0.15)', color: '#ff4d4f', borderColor: 'rgba(255, 77, 79, 0.4)' }}>
+                                  Rejected
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className={`payment-badge ${proj.paymentStatus || 'pending'}`}>
+                                {proj.paymentStatus || 'Pending'}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td>
                           <button

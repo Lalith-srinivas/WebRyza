@@ -19,6 +19,8 @@ export const TIER_1_WEBRYZA_SHARE = 1000; // Under ₹2,000
 export const TIER_2_WEBRYZA_SHARE = 1500; // ₹2,000 and above
 export const FIXED_PARTNER_COMMISSION = 500; // Fixed partner commission for verified orders
 
+export { getPaymentDetails } from './paymentDetails';
+
 /**
  * Calculates fixed ₹500 partner commission and WebRyza revenue for verified orders.
  * 

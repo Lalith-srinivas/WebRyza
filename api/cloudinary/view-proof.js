@@ -66,8 +66,16 @@ export default async function handler(req, res) {
   });
 
   try {
+    let cleanPublicId = publicId.trim();
+    if (cleanPublicId.startsWith('http://') || cleanPublicId.startsWith('https://')) {
+      const match = cleanPublicId.match(/\/upload\/(?:v\d+\/)?([^\.\?]+)/);
+      if (match && match[1]) {
+        cleanPublicId = match[1];
+      }
+    }
+
     // Generate secure short-lived signed delivery URL
-    const signedUrl = cloudinary.url(publicId.trim(), {
+    const signedUrl = cloudinary.url(cleanPublicId, {
       sign_url: true,
       secure: true,
       resource_type: resourceType,
@@ -79,7 +87,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       success: true,
       signedUrl,
-      publicId: publicId.trim(),
+      publicId: cleanPublicId,
       expiresAt
     });
   } catch (err) {
