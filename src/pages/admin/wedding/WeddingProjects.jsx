@@ -28,6 +28,7 @@ import { getPaymentDetails } from '../../../utils/paymentDetails';
 import WeddingProjectDetailModal from '../../../components/admin/wedding/WeddingProjectDetailModal';
 import WeddingProjectFormModal from '../../../components/admin/wedding/WeddingProjectFormModal';
 import RecordPaymentModal from '../../../components/admin/wedding/RecordPaymentModal';
+import VideoPromptsModal from '../../../components/admin/wedding/VideoPromptsModal';
 import Toast from '../../../components/admin/wedding/Toast';
 
 export default function WeddingProjects() {
@@ -54,6 +55,7 @@ export default function WeddingProjects() {
   const [selectedProject, setSelectedProject] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [paymentProject, setPaymentProject] = useState(null);
+  const [promptProject, setPromptProject] = useState(null);
   const [deleteConfirmProject, setDeleteConfirmProject] = useState(null);
   const [toast, setToast] = useState(null);
 
@@ -522,21 +524,30 @@ export default function WeddingProjects() {
                     {/* Video Selection */}
                     <td>
                       {proj.videoRequired === true || (proj.videoRequired !== false && proj.videoStyle) ? (
-                        <span 
-                          style={{ 
-                            display: 'inline-flex', 
-                            alignItems: 'center', 
-                            gap: '0.35rem', 
-                            color: 'var(--accent-neon)', 
+                        <button
+                          type="button"
+                          onClick={() => setPromptProject(proj)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.4rem',
+                            color: 'var(--accent-neon)',
                             fontWeight: 600,
                             fontSize: '0.8rem',
-                            whiteSpace: 'nowrap'
+                            whiteSpace: 'nowrap',
+                            background: 'rgba(57, 255, 20, 0.08)',
+                            border: '1px solid rgba(57, 255, 20, 0.25)',
+                            borderRadius: '8px',
+                            padding: '0.28rem 0.65rem',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s ease'
                           }}
-                          title={`Customer Selected Video Style: ${proj.videoStyle || 'Yes'}`}
+                          className="video-style-prompt-btn"
+                          title={`Click to open ready Video Prompts for ${proj.videoStyle || 'this wedding'}`}
                         >
                           <span role="img" aria-label="video">🎬</span>
                           <span>{proj.videoStyle || 'Video Requested'}</span>
-                        </span>
+                        </button>
                       ) : proj.videoRequired === false ? (
                         <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
                           No Video
@@ -707,6 +718,14 @@ export default function WeddingProjects() {
         isOpen={Boolean(paymentProject)}
         onClose={() => setPaymentProject(null)}
         onSavePayment={handleSavePayment}
+      />
+
+      {/* AI Video Prompts Modal */}
+      <VideoPromptsModal
+        project={promptProject ? projects.find((p) => p.id === promptProject.id) || promptProject : null}
+        isOpen={Boolean(promptProject)}
+        onClose={() => setPromptProject(null)}
+        onShowToast={(t) => setToast(t)}
       />
 
       {/* Move to Trash Confirmation Modal */}

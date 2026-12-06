@@ -28,8 +28,10 @@ import {
   ZoomIn,
   XCircle,
   FileImage,
-  Check
+  Check,
+  Sparkles
 } from 'lucide-react';
+import VideoPromptsModal from './VideoPromptsModal';
 import { useAuth } from '../../../context/AuthContext';
 import { 
   calculateCommission, 
@@ -134,6 +136,7 @@ export default function WeddingProjectDetailModal({
   const [isUpdatingVideoStatus, setIsUpdatingVideoStatus] = useState(false);
   const [videoStatusWarning, setVideoStatusWarning] = useState('');
   const [copiedRef, setCopiedRef] = useState(false);
+  const [showPromptsModal, setShowPromptsModal] = useState(false);
 
   const handleCopyTransactionRef = (refText) => {
     if (!refText || refText === 'Not Provided') return;
@@ -1837,9 +1840,34 @@ export default function WeddingProjectDetailModal({
                 </div>
                 <div className="info-item">
                   <div className="info-label">Selected Style</div>
-                  <div className="info-value" style={{ fontWeight: 700, color: 'var(--accent-neon)', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <span role="img" aria-label="video style">🎬</span>
-                    <span>{project.videoStyle || 'Not Specified'}</span>
+                  <div className="info-value">
+                    <button
+                      type="button"
+                      onClick={() => setShowPromptsModal(true)}
+                      className="video-style-prompt-btn"
+                      title="Click to view ready AI Video Generation Prompts with all couple details pre-filled"
+                      style={{
+                        fontWeight: 700,
+                        color: 'var(--accent-neon)',
+                        fontSize: '0.95rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        background: 'rgba(57, 255, 20, 0.08)',
+                        border: '1px solid rgba(57, 255, 20, 0.3)',
+                        borderRadius: '10px',
+                        padding: '0.35rem 0.75rem',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      <span role="img" aria-label="video style">🎬</span>
+                      <span>{project.videoStyle || 'Not Specified'}</span>
+                      <Sparkles size={14} style={{ marginLeft: '0.15rem' }} />
+                    </button>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: '0.3rem' }}>
+                      Click style name to open ready AI video prompts
+                    </div>
                   </div>
                 </div>
                 <div className="info-item">
@@ -2048,7 +2076,26 @@ export default function WeddingProjectDetailModal({
                   (Exactly 1 video per wedding)
                 </span>
               </h4>
-              <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                {project.videoRequired !== false && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowPromptsModal(true)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      fontSize: '0.78rem',
+                      padding: '0.28rem 0.65rem',
+                      borderColor: 'rgba(57, 255, 20, 0.35)',
+                      color: 'var(--accent-neon)'
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    View Video Prompts
+                  </button>
+                )}
                 {project.videoRequired === false ? (
                   <span style={{ fontSize: '0.8rem', padding: '0.25rem 0.65rem', borderRadius: '8px', background: 'rgba(255, 77, 79, 0.12)', color: '#ff4d4f', border: '1px solid rgba(255, 77, 79, 0.3)', fontWeight: 700 }}>
                     (✕) No Need
@@ -2396,6 +2443,14 @@ export default function WeddingProjectDetailModal({
           </div>
         </div>
       )}
+
+      {/* AI Video Generation Prompts Modal */}
+      <VideoPromptsModal
+        project={project}
+        isOpen={showPromptsModal}
+        onClose={() => setShowPromptsModal(false)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }
